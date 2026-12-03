@@ -1,13 +1,15 @@
 import { GirlfriendPersona, SelfieConfig, SelfieItem, LLMConfig } from '../types';
-import { compressImageForVision, cropFaceAndShouldersForVision } from './imageUtils';
+import { compressImageForVision, preparePortraitReferenceForImg2Img } from './imageUtils';
 import { logger } from './logger';
 
 export interface GenerateSelfieOptions {
   scenarioTitle: string;
   scenarioSnippet: string;
   customOutfit?: string;
+  outfitReferenceImage?: string;
   captionText?: string;
   girlfriendReply?: string;
+  isSpicy?: boolean;
 }
 
 /**
@@ -234,6 +236,23 @@ const FRENCH_OUTFIT_AND_TRAITS_DICT: Array<[RegExp, string]> = [
   [/\bcuisine\b/gi, 'kitchen'],
   [/\bmaison\b/gi, 'home'],
   [/\bcosy\b/gi, 'cozy'],
+  [/\bsoutien-gorge\b/gi, 'delicate bra'],
+  [/\bculotte\b/gi, 'matching panties'],
+  [/\bstring\b/gi, 'delicate thong lingerie'],
+  [/\blingerie\b/gi, 'elegant lace lingerie set'],
+  [/\bbody(?:\s+en)?\s+dentelle\b/gi, 'fitted lace bodysuit lingerie'],
+  [/\bporte-jarretelles\b/gi, 'lace garter belt lingerie'],
+  [/\bbas(?:\s+résille|\s+soie)?\b/gi, 'sheer stockings'],
+  [/\bdéshabillé\b/gi, 'sheer satin robe lingerie'],
+  [/\bà\s+plat\s+ventre\b/gi, 'lying playfully on her stomach'],
+  [/\bsur\s+le\s+ventre\b/gi, 'lying on her stomach'],
+  [/\ballongée?\s+sur\s+le\s+côté\b/gi, 'lying relaxed on her side'],
+  [/\bplongeant(?:e)?\b/gi, 'flattering high-angle'],
+  [/\bcontre-plongée\b/gi, 'low-angle upward framing'],
+  [/\bpar-dessus\s+l'épaule\b/gi, 'looking back over her shoulder'],
+  [/\bcoquine?\b/gi, 'flirty playful'],
+  [/\bsensuel(?:le)?\b/gi, 'sensual intimate'],
+  [/\bentrouverte?\b/gi, 'unbuttoned slightly open'],
 ];
 
 export function translateOutfitToEnglish(outfit?: string): string {
@@ -399,8 +418,11 @@ export function constructSelfiePrompt(
     featuresText ? `facial details: ${featuresText}` : '',
   ].filter(Boolean).join(', ');
 
-  const sceneDetails = `${translatedScene}, wearing ${outfit}, tastefully clothed`;
+  const sceneDetails = options.isSpicy
+    ? `${translatedScene}, wearing ${outfit}, bold sensual private Snapchat-style boudoir photograph, sultry seductive bedroom gaze, warm dim amber evening lighting, natural alluring curves`
+    : `${translatedScene}, wearing ${outfit}, tastefully clothed`;
   const isSpecificIndoorOrOverrideScene = Boolean(
+    options.isSpicy ||
     overrides.cleanedReplyScene ||
     options.customOutfit ||
     /\b(pyjama|lit|bed|couette|duvet|douche|shower|towel|serviette|gym|workout|cuisine|kitchen|chambre|bedroom|fenêtre|window|maison|home|canapé|sofa)\b/i.test(rawSceneSource)
@@ -408,15 +430,16 @@ export function constructSelfiePrompt(
   // Avoid letting unrelated hobbies (like "Parisian cafe") pull an indoor pajama selfie into a sunny outdoor cafe
   const personalityAura = isSpecificIndoorOrOverrideScene ? '' : translatePersonalityToVisualAura(girlfriend);
 
-  const framing = aspectRatio === '3:4'
-    ? 'candid RAW upper-body medium portrait selfie, 3:4 ratio'
-    : 'candid vertical smartphone selfie photo';
+  const framing = options.isSpicy
+    ? 'candid intimate private smartphone boudoir selfie photo, provocative flattering pose framing matching scene and lingerie/outfit'
+    : aspectRatio === '3:4'
+      ? 'candid RAW upper-body medium portrait selfie, 3:4 ratio'
+      : 'candid vertical smartphone selfie photo';
   const cameraDetails = `realistic photograph, ${framing}, authentic candid glance, natural lighting, realistic skin texture with natural pores, 35mm film photography style, sharp eye focus`;
 
-  const backgroundOverrideInstruction = 'Preserve strictly and exclusively the face, facial features, eyes, hair color, and likeness from the reference portrait photo. IGNORE and completely replace the background, environment, and clothing of the reference image, adopting ONLY the clothing and setting specified in this prompt.';
-  const prompt = [backgroundOverrideInstruction, faceDetails, sceneDetails, morphologyDetails, personalityAura, cameraDetails].filter(Boolean).join(', ');
+  const prompt = [faceDetails, sceneDetails, morphologyDetails, personalityAura, cameraDetails].filter(Boolean).join(', ');
 
-  return { prompt, negativePrompt: 'deformed, cartoon, anime, illustration, 3d render, plastic skin, doll, extra fingers, disfigured, blurry face, carrying over bar background' };
+  return { prompt, negativePrompt: 'deformed, cartoon, anime, illustration, 3d render, plastic skin, doll, extra fingers, disfigured, blurry face, morphed identity' };
 }
 
 /**
@@ -713,10 +736,14 @@ export async function generateInitialPortraitWithProtocol(
   config?: SelfieConfig,
   skipConfigPrompt: boolean = false,
   variationNonce: number = 0,
-  llmConfig?: LLMConfig
+  llmConfig?: LLMConfig,
+  baseFaceImage?: string
 ): Promise<PortraitGenerationResult> {
   const { name, age, occupation, soulTraits, relationshipStatus } = girlfriend;
   const { currentOutfitStyle, bodyProfile, distinguishingFeatures } = girlfriend.appearance;
+  const preparedBaseFace = baseFaceImage
+    ? await resolvePortraitReferenceForImg2Img(baseFaceImage)
+    : undefined;
 
   const ageDescriptor = getAgeFacialDescriptor(age);
   const morphologyDetails = translateMorphologyToEnglish(bodyProfile);
@@ -806,6 +833,7 @@ export async function generateInitialPortraitWithProtocol(
     customTraits: bodyProfile?.customTraits,
     outfit: currentOutfitStyle,
     userExtraPrompt: userExtraPrompt?.trim() || '',
+    hasBaseFaceImage: Boolean(preparedBaseFace),
     tone: girlfriend.speechStyle?.tone,
     promptLength: prompt.length,
     promptCompiled: prompt,
@@ -857,6 +885,9 @@ export async function generateInitialPortraitWithProtocol(
               prompt,
               model: nanoModel,
               aspectRatio,
+              ...(preparedBaseFace
+                ? { mode: 'portrait_from_face', referenceImage: preparedBaseFace }
+                : { mode: 'portrait' }),
               ...(clientNanoKey ? { apiKey: clientNanoKey } : {}),
             }),
           });
@@ -898,7 +929,8 @@ export async function generateInitialPortraitWithProtocol(
             body: JSON.stringify({
               prompt,
               model: modelToUse,
-              mode: 'portrait',
+              mode: preparedBaseFace ? 'portrait_from_face' : 'portrait',
+              ...(preparedBaseFace ? { referenceImage: preparedBaseFace } : {}),
               ...(clientOrKey ? { apiKey: clientOrKey } : {}),
             }),
             signal: AbortSignal.timeout(45000),
@@ -953,6 +985,9 @@ export async function generateInitialPortraitWithProtocol(
       body: JSON.stringify({
         prompt,
         aspectRatio,
+        ...(preparedBaseFace
+          ? { mode: 'portrait_from_face', referenceImage: preparedBaseFace }
+          : { mode: 'portrait' }),
       }),
     });
 
@@ -1016,14 +1051,14 @@ export async function generateInitialPortrait(
 }
 
 /**
- * Helper to resolve reference portrait for Img2Img (returns compressed data URL, or raw /api/images/... path for server disk loading)
+ * Helper to resolve full proportional reference portrait (face + body silhouette, 1024px max, zero distortion) for Img2Img
  */
 async function resolvePortraitReferenceForImg2Img(avatarUrl?: string): Promise<string | undefined> {
   if (!avatarUrl || avatarUrl.startsWith('data:image/svg')) return undefined;
   try {
-    const croppedFace = await cropFaceAndShouldersForVision(avatarUrl, 512, 0.85);
-    if (croppedFace && croppedFace.startsWith('data:image/')) {
-      return croppedFace;
+    const fullRef = await preparePortraitReferenceForImg2Img(avatarUrl, 1024, 0.92);
+    if (fullRef && fullRef.startsWith('data:image/')) {
+      return fullRef;
     }
   } catch {
     // fallback below
@@ -1049,7 +1084,18 @@ export async function generateSelfie(
   const faceSeed = getPersonaFaceSeed(girlfriend);
   const ratio: '3:4' | '9:16' | '1:1' = config.aspectRatio === '1:1' ? '1:1' : config.aspectRatio === '9:16' ? '9:16' : '3:4';
   const overrides = extractVisualOverridesFromReply(options.girlfriendReply, options.scenarioSnippet);
-  const activeOutfit = options.customOutfit || overrides.outfitOverride || girlfriend.appearance.currentOutfitStyle;
+  const compressedOutfitRef = options.outfitReferenceImage
+    ? await compressImageForVision(options.outfitReferenceImage, 768, 0.85)
+    : undefined;
+  const hasOutfitRef = Boolean(
+    compressedOutfitRef &&
+    (compressedOutfitRef.startsWith('data:image/') || compressedOutfitRef.startsWith('/api/images/'))
+  );
+  const activeOutfit = hasOutfitRef
+    ? (options.customOutfit && options.customOutfit !== girlfriend.appearance.currentOutfitStyle
+        ? options.customOutfit
+        : 'Tenue selon image de référence')
+    : (options.customOutfit || overrides.outfitOverride || girlfriend.appearance.currentOutfitStyle);
 
   let finalUrl = '';
   const finalTitle = options.scenarioTitle;
@@ -1107,7 +1153,9 @@ export async function generateSelfie(
           customTraits: girlfriend.appearance.bodyProfile?.customTraits,
           distinguishingFeatures: girlfriend.appearance.distinguishingFeatures,
           currentOutfitStyle: activeOutfit,
-          explicitOutfitSelected: Boolean(options.customOutfit || overrides.outfitOverride),
+          explicitOutfitSelected: Boolean(!hasOutfitRef && (options.customOutfit || overrides.outfitOverride || options.isSpicy)),
+          hasOutfitReferenceImage: hasOutfitRef,
+          isSpicy: Boolean(options.isSpicy),
           girlfriendReply: overrides.cleanedReplyScene || options.girlfriendReply || '',
           userExtraPrompt: options.scenarioSnippet || '',
           aspectRatio: ratio,
@@ -1164,16 +1212,15 @@ export async function generateSelfie(
     const modelToUse = resolveNanoGptImageModel(config.imageModel);
     if (hasNanoGptKey) {
       try {
-        const supportsFaceRef = modelToUse.includes('qwen-image') ||
-                                modelToUse.includes('image-to-image') ||
-                                modelToUse.includes('edit') ||
-                                modelToUse.includes('hidream-e');
+        const supportsFaceRef = /qwen-image|image-to-image|edit|hidream-e|kontext|seededit|gpt-image|nano-banana|gemini|flux-2|omni/i.test(modelToUse);
         const referenceImage = supportsFaceRef
           ? await resolvePortraitReferenceForImg2Img(girlfriend.appearance.avatarUrl)
           : undefined;
 
         logger.info('IMAGE_GEN', `Demande selfie NanoGPT (${modelToUse})`, {
           hasReferenceImage: Boolean(referenceImage),
+          hasOutfitReferenceImage: hasOutfitRef,
+          referenceCount: (referenceImage ? 1 : 0) + (hasOutfitRef ? 1 : 0),
           aspectRatio: ratio,
         });
 
@@ -1184,8 +1231,10 @@ export async function generateSelfie(
             prompt,
             model: modelToUse,
             aspectRatio: ratio,
+            mode: 'selfie',
             ...(clientNanoKey ? { apiKey: clientNanoKey } : {}),
             referenceImage,
+            ...(hasOutfitRef ? { outfitReferenceImage: compressedOutfitRef } : {}),
           }),
         });
 
@@ -1225,6 +1274,7 @@ export async function generateSelfie(
 
         logger.info('IMAGE_GEN', `Demande selfie OpenRouter (${modelToUse})`, {
           hasReferenceImage: Boolean(validDataRef),
+          hasOutfitReferenceImage: hasOutfitRef,
         });
 
         const orRes = await fetch('/api/openrouter/generate-image', {
@@ -1235,6 +1285,7 @@ export async function generateSelfie(
             model: modelToUse,
             mode: 'selfie',
             referenceImage: validDataRef,
+            ...(hasOutfitRef ? { outfitReferenceImage: compressedOutfitRef } : {}),
             ...(clientOrKey ? { apiKey: clientOrKey } : {}),
           }),
           signal: AbortSignal.timeout(45000),
@@ -1273,6 +1324,7 @@ export async function generateSelfie(
     logger.info('IMAGE_GEN', 'Demande génération selfie via Google Gemini (.env)', {
       promptPreview: prompt.slice(0, 80),
       hasReferenceImage: Boolean(validDataRef),
+      hasOutfitReferenceImage: hasOutfitRef,
     });
     try {
       const res = await fetch('/api/generate-image', {
@@ -1281,7 +1333,9 @@ export async function generateSelfie(
         body: JSON.stringify({
           prompt,
           aspectRatio: ratio,
+          mode: 'selfie',
           referenceImage: validDataRef,
+          ...(hasOutfitRef ? { outfitReferenceImage: compressedOutfitRef } : {}),
         }),
       });
       if (res.ok) {
@@ -1343,12 +1397,19 @@ export async function generateSelfie(
     finalUrl = buildFluxImageUrl(prompt, '', ratio, faceSeed);
   }
 
-  const defaultCaptions = [
-    `Rien que pour toi mon cœur... J'espère que ça te donne le sourire ! 💕`,
-    `Coucou toi ! Tu me manquais trop, voilà un petit aperçu de ma journée ✨`,
-    `Je pensais justement à toi au moment où j'ai pris ça... ☕`,
-    `Spécialement pour mon chéri. Tu as vu mon style ? 🥰`
-  ];
+  const defaultCaptions = options.isSpicy
+    ? [
+        `Rien que pour tes yeux... Garde cette photo bien privée entre nous 🔥`,
+        `J'avais envie de me montrer un peu plus coquine pour toi ce soir... Tu aimes cet angle ? 😏`,
+        `Une petite photo rien que pour mon chéri... Dis-moi ce que ça te fait 💕`,
+        `J'espère que cette prise de vue va te faire craquer... 🔞✨`,
+      ]
+    : [
+        `Rien que pour toi mon cœur... J'espère que ça te donne le sourire ! 💕`,
+        `Coucou toi ! Tu me manquais trop, voilà un petit aperçu de ma journée ✨`,
+        `Je pensais justement à toi au moment où j'ai pris ça... ☕`,
+        `Spécialement pour mon chéri. Tu as vu mon style ? 🥰`
+      ];
 
   return {
     id: timestampId,
@@ -1358,5 +1419,103 @@ export async function generateSelfie(
     timestamp: `Aujourd'hui à ${timeFormatted}`,
     outfitUsed: activeOutfit,
     isFavorite: false,
+    isSpicy: Boolean(options.isSpicy),
   };
 }
+
+/**
+ * Detects natural French & English requests in chat asking the companion to send a photo/selfie.
+ * Handles imperative, conditional, imperfect, infinitive, and "j'attends ton selfie" phrasings
+ * while filtering out negations, compliments-only, or user-sent photos.
+ */
+export function detectChatSelfieRequest(userText: string, hasUserImage = false): boolean {
+  const normalized = (userText || '').replace(/[’‘]/g, "'").trim();
+  if (!normalized) return false;
+
+  // 1. Explicit refusal / negation
+  if (
+    /\b(?:pas\s+de\s+(?:photo|selfie)|ne\s+(?:m'envoie|m'envoies|me\s+montre|prends)\s+pas|sans\s+(?:photo|selfie)|arrête\s+(?:les|avec\s+les)\s+(?:photos|selfies))\b/i.test(
+      normalized
+    )
+  ) {
+    return false;
+  }
+
+  // 2. If the user just uploaded their own photo, only trigger if they explicitly ask for hers in return
+  if (hasUserImage) {
+    return (
+      /(?:^|[\s,'"(])(?:à\s+ton\s+tour|et\s+toi|en\s+retour|la\s+tienne|le\s+tien|aussi)\b.{0,35}\b(?:photo|selfie|voir|montre|envoie)\b/i.test(
+        normalized
+      ) ||
+      /\b(?:envoie|envoies|envoyais|montre|fais)(?:-moi|\s+moi)?\s+(?:une?\s+(?:petite?\s+)?photo|un\s+(?:petit\s+)?selfie|ton\s+selfie|ta\s+photo)\b/i.test(
+        normalized
+      )
+    );
+  }
+
+  // 3. User announcing they are sending their own photo (not asking for hers)
+  if (
+    /\b(?:je\s+t'envoie|je\s+te\s+montre|j'ai\s+pris|voici|voilà|regarde)\s+(?:une?\s+(?:petite?\s+)?photo|mon\s+selfie|ma\s+photo|cette\s+photo)\b/i.test(
+      normalized
+    ) &&
+    !/\b(?:ton\s+selfie|ta\s+photo|à\s+ton\s+tour|et\s+toi|m'envoie|m'envoyais|m'envoies|m'envoyer)\b/i.test(normalized)
+  ) {
+    return false;
+  }
+
+  // 4. Pure compliment/thanks about a previous photo (without asking for another)
+  if (
+    /\b(?:merci\s+pour\s+(?:la|ta|cette|le|ton|ce)\s+(?:photo|selfie)|(?:super|magnifique|génial|trop\s+belle|j'adore|adore|canon)\s+(?:la|ta|cette|ton|ce)\s+(?:photo|selfie)|belle\s+(?:photo|tenue)|jolie\s+(?:photo|tenue))\b/i.test(
+      normalized
+    ) &&
+    !/\b(?:autre|encore|nouvelle|nouveau|envoie|envoies|envoyais|enverrais|envoyer|fais|prends|montre|attends)\b/i.test(
+      normalized
+    )
+  ) {
+    return false;
+  }
+
+  // 5. Direct request verb (all French tenses: imperative, present, imperfect, conditional, subjunctive, infinitive) -> target
+  const verbToTarget =
+    /(?:(?<!je\s)(?<!j'ai\s)(?<!on\s)(?<!t'|te\s)\b(?:envoie|envois|envoies|envoyais|enverrais|envoyer|fais|faisais|ferais|fasses|faire|prends|prenais|prendrais|prennes|prendre|montre|montres|montrais|montrerais|montrer|partage|partages|partageais|partager|balance|balances|balançais|balancer|donne|donnes|donnais|donner|lâche|lâches|lâcher|laisse(?:-moi)?\s+voir|fais(?:-moi)?\s+voir)|m'(?:envoie|envoies|envoyais|enverrais|envoyer)|me\s+(?:montre|montres|montrais|montrer|fais|faisais|ferais|faire)|j'attends|attends|je\s+veux|je\s+voudrais|j'aimerais|envie\s+de\s+voir)\b.{0,60}\b(?:photo|photos|selfie|selfies|cliché|portrait|toi|visage|tête|bouille|frimousse|tenue|look)\b/i;
+
+  if (verbToTarget.test(normalized)) {
+    return true;
+  }
+
+  // 6. Explicit photo/selfie noun anywhere + expectation / request cue anywhere (handles "Va y j'attends ton selfie...", "Et si tu m'envoyais une petite photo !", etc.)
+  const hasPhotoNoun =
+    /\b(?:(?:une?|la|ta|ma)\s+(?:petite?\s+|jolie\s+|autre\s+|nouvelle\s+)?(?:photo|image)|(?:un|le|ton|mon)\s+(?:petit\s+|joli\s+|autre\s+|nouveau\s+)?selfie)\b/i.test(
+      normalized
+    );
+  const hasRequestCue =
+    /(?:\b(?:envoie|envois|envoies|envoyais|enverrais|envoyer|fais|faisais|ferais|faire|prends|prenais|prendrais|prendre|montre|montres|montrais|montrer|partage|balance|attends|veux|voudrais|aimerais|envie|peux|pourrais|stp|plait|plaît|vas-y|va\s+y|vas\s+y|allez|alors|vite|rêver|où\s+est|send|show)\b|s'il\s+te\s+pla[îi]t|\?)/i.test(
+      normalized
+    );
+
+  if (hasPhotoNoun && hasRequestCue) {
+    return true;
+  }
+
+  // 7. Appearance questions & "I want to see you"
+  if (
+    /(?:^|[\s,'"(])(?:à\s+quoi\s+tu\s+ressembles?|voir\s+à\s+quoi\s+tu\s+ressembles?|comment\s+tu\s+(?:es\s+habillée|t'habilles|ressembles)|tu\s+(?:portes|mets)\s+quoi|montre-toi|laisse-moi\s+te\s+voir|fais-moi\s+te\s+voir|j'aimerais\s+(?:bien\s+)?te\s+voir|je\s+veux\s+te\s+voir|envie\s+de\s+te\s+voir|tu\s+me\s+montres)\b/i.test(
+      normalized
+    )
+  ) {
+    return true;
+  }
+
+  // 8. Short direct ping (e.g., "Une photo !", "Selfie ?", "Go selfie")
+  if (normalized.length <= 45 && /\b(?:photo|selfie)\b/i.test(normalized) && /[?!]|stp|go|allez|vas-y|va\s+y|vite/i.test(normalized)) {
+    return true;
+  }
+
+  // 9. English phrasings
+  if (/\b(?:send|take|show|share|give)\b.{0,30}\b(?:me\s+)?(?:a\s+|your\s+)?(?:selfie|photo|pic|picture|outfit)\b/i.test(normalized)) {
+    return true;
+  }
+
+  return false;
+}
+

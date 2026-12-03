@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   X, Server, Key, Cloud, Sparkles, Check, Globe, 
   Image, Sliders, ExternalLink, Volume2, Eye, Play, Mic, RotateCcw, Trash2,
-  RefreshCw, Loader2, Search, CheckCircle2, AlertCircle, Cpu
+  RefreshCw, Loader2, Search, CheckCircle2, AlertCircle, Cpu, Moon
 } from 'lucide-react';
 import { LLMConfig, SelfieConfig, RealWorldContext, VoiceConfig, GirlfriendPersona } from '../types';
 import { POPULAR_CITIES } from '../services/contextService';
@@ -34,7 +34,8 @@ interface LLMSettingsModalProps {
   onUpdateVoiceConfig: (cfg: VoiceConfig) => void;
   context: RealWorldContext;
   onUpdateCity: (city: string) => void;
-  onToggleContextOption: (key: 'injectWeather' | 'injectNews' | 'injectTime', val: boolean) => void;
+  onToggleContextOption: (key: 'injectWeather' | 'injectNews' | 'injectTime' | 'enableAutonomousBehavior', val: boolean) => void;
+  onTriggerProactiveNow?: () => Promise<{ sent?: boolean; reason?: string; cityStatus?: { city?: string; currentTime?: string } }>;
   girlfriend: GirlfriendPersona;
   onOpenReset?: () => void;
   onOpenLogs?: () => void;
@@ -56,6 +57,7 @@ export const LLMSettingsModal: React.FC<LLMSettingsModalProps> = ({
   context,
   onUpdateCity,
   onToggleContextOption,
+  onTriggerProactiveNow,
   girlfriend,
   onOpenReset,
   onOpenLogs,
@@ -66,6 +68,8 @@ export const LLMSettingsModal: React.FC<LLMSettingsModalProps> = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'llm' | 'voice' | 'image' | 'context' | 'data'>(initialSubTab || 'llm');
   const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const [isTestingProactive, setIsTestingProactive] = useState(false);
+  const [proactiveFeedback, setProactiveFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (isOpen && initialSubTab) {
@@ -1732,14 +1736,14 @@ export const LLMSettingsModal: React.FC<LLMSettingsModalProps> = ({
             </div>
           )}
 
-          {/* TAB 3: VOICE & TTS (Local GPU / Cloud) */}
+          {/* TAB 3: VOICE & TTS */}
           {activeSubTab === 'voice' && (
             <div className="space-y-5">
               
               {/* Provider Selection */}
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-2">Moteur de Synthèse Vocale (TTS)</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => onUpdateVoiceConfig({ ...voiceConfig, provider: 'webspeech' })}
@@ -1760,6 +1764,24 @@ export const LLMSettingsModal: React.FC<LLMSettingsModalProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => onUpdateVoiceConfig({ ...voiceConfig, provider: 'edge_tts' })}
+                    className={`p-3.5 rounded-2xl border text-left transition ${
+                      voiceConfig.provider === 'edge_tts'
+                        ? 'border-rose-500/80 bg-rose-500/15 text-rose-200'
+                        : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">Edge TTS (neural)</span>
+                      <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">Gratuit</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Voix naturelles, sans GPU. Nécessite une connexion Internet.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => onUpdateVoiceConfig({ ...voiceConfig, provider: 'local_gpu' })}
                     className={`p-3.5 rounded-2xl border text-left transition ${
                       voiceConfig.provider === 'local_gpu'
@@ -1768,15 +1790,33 @@ export const LLMSettingsModal: React.FC<LLMSettingsModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-white">TTS Local GPU (XTTS / Piper)</span>
-                      <span className="text-[10px] text-purple-400 bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-500/20">Local GPU</span>
+                      <span className="text-xs font-bold text-white">TTS local (XTTS / Piper)</span>
+                      <span className="text-[10px] text-purple-400 bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-500/20">CPU / GPU</span>
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1">
-                      Connexion à votre serveur XTTS-v2, Piper ou AllTalk tournant sur votre carte graphique en local.
+                      Connexion à un serveur XTTS-v2, Piper ou AllTalk. Piper peut tourner sur CPU.
                     </p>
                   </button>
                 </div>
               </div>
+
+              {voiceConfig.provider === 'edge_tts' && (
+                <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+                  <label htmlFor="edge-tts-voice" className="block text-xs font-semibold text-white">
+                    Voix française
+                  </label>
+                  <select
+                    id="edge-tts-voice"
+                    value={voiceConfig.edgeVoice || 'fr-FR-VivienneMultilingualNeural'}
+                    onChange={(e) => onUpdateVoiceConfig({ ...voiceConfig, edgeVoice: e.target.value })}
+                    className="w-full text-xs bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500"
+                  >
+                    <option value="fr-CH-ArianeNeural">Ariane — français suisse</option>
+                    <option value="fr-FR-DeniseNeural">Denise — français de France</option>
+                    <option value="fr-FR-VivienneMultilingualNeural">Vivienne — français multilingue</option>
+                  </select>
+                </div>
+              )}
 
               {/* LOCAL GPU TTS CONFIGURATION */}
               {voiceConfig.provider === 'local_gpu' && (
@@ -1944,6 +1984,75 @@ export const LLMSettingsModal: React.FC<LLMSettingsModalProps> = ({
                     className="rounded accent-rose-500 w-4 h-4"
                   />
                 </label>
+              </div>
+
+              {/* Autonomous Docker initiative & realistic sleep schedule */}
+              <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3">
+                <label className="flex items-start justify-between gap-3 cursor-pointer">
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                      <Moon className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Rythme autonome & messages spontanés (Docker)</span>
+                    </span>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      {girlfriend.name} vit au rythme réel de <strong>{context.city}</strong> : elle peut t'envoyer <strong>1 seul message spontané</strong> d'elle-même (sans spammer si tu ne réponds pas). Entre <strong>00h30 et 06h59</strong> chez elle, règle des <strong>70 % elle dort / 30 % réveillée avec envie de discuter</strong> (ou réponse garantie dès 3 messages d'affilée).
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={context.enableAutonomousBehavior !== false}
+                    onChange={(e) => onToggleContextOption('enableAutonomousBehavior', e.target.checked)}
+                    className="rounded accent-rose-500 w-4 h-4 mt-0.5 shrink-0"
+                  />
+                </label>
+
+                {onTriggerProactiveNow && (
+                  <div className="pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">
+                      Tester l'initiative serveur en respectant ses règles (1 message max &amp; nuit 70/30)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isTestingProactive}
+                      onClick={async () => {
+                        setIsTestingProactive(true);
+                        setProactiveFeedback(null);
+                        try {
+                          const res = await onTriggerProactiveNow();
+                          if (res?.sent) {
+                            setProactiveFeedback({ ok: true, text: `Message spontané envoyé dans le chat !` });
+                          } else if (res?.reason === 'already_waiting_reply') {
+                            setProactiveFeedback({ ok: false, text: `Règle "1 message seul" : ${girlfriend.name} attend déjà ta réponse à son dernier message spontané.` });
+                          } else if (res?.reason === 'girlfriend_sleeping') {
+                            setProactiveFeedback({ ok: false, text: `${girlfriend.name} dort actuellement à ${res?.cityStatus?.city || context.city} (${res?.cityStatus?.currentTime || 'nuit'} — règle 70% sommeil).` });
+                          } else if (res?.reason === 'onboarding_incomplete') {
+                            setProactiveFeedback({ ok: false, text: `Termine d'abord la création du profil de ta compagne.` });
+                          } else {
+                            setProactiveFeedback({ ok: false, text: `Aucun message généré (${res?.reason || 'vérifie ta clé LLM'}).` });
+                          }
+                        } catch {
+                          setProactiveFeedback({ ok: false, text: `Erreur réseau lors du test d'initiative.` });
+                        } finally {
+                          setIsTestingProactive(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-rose-200 border border-slate-700 transition flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                    >
+                      {isTestingProactive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-rose-400" />}
+                      <span>Tester une initiative</span>
+                    </button>
+                  </div>
+                )}
+
+                {proactiveFeedback && (
+                  <p className={`text-[11px] px-3 py-2 rounded-xl border ${
+                    proactiveFeedback.ok
+                      ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
+                      : 'bg-amber-950/40 border-amber-500/30 text-amber-200'
+                  }`}>
+                    {proactiveFeedback.text}
+                  </p>
+                )}
               </div>
             </div>
           )}

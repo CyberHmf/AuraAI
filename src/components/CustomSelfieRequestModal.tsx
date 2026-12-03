@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { X, Camera, Sparkles, Wand2, Check, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Camera, Sparkles, Wand2, Check, Loader2, Upload, Shirt } from 'lucide-react';
 import { GirlfriendPersona } from '../types';
+import { compressImageForVision } from '../services/imageUtils';
 
 interface CustomSelfieRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
   girlfriend: GirlfriendPersona;
-  onTriggerSelfie: (title: string, snippet: string, customOutfit?: string) => Promise<void>;
+  onTriggerSelfie: (title: string, snippet: string, customOutfit?: string, outfitReferenceImage?: string) => Promise<void>;
 }
 
 const PRESET_SUGGESTIONS = [
@@ -47,16 +48,40 @@ export const CustomSelfieRequestModal: React.FC<CustomSelfieRequestModalProps> =
   const [customPrompt, setCustomPrompt] = useState('');
   const [selectedOutfit, setSelectedOutfit] = useState(girlfriend.appearance.currentOutfitStyle);
   const [customOutfitInput, setCustomOutfitInput] = useState('');
+  const [outfitRefImage, setOutfitRefImage] = useState<string | null>(null);
+  const [outfitUploadError, setOutfitUploadError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const outfitFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
       setSelectedOutfit(girlfriend.appearance.currentOutfitStyle);
       setCustomOutfitInput('');
+      setOutfitRefImage(null);
+      setOutfitUploadError(null);
     }
   }, [isOpen, girlfriend.appearance.currentOutfitStyle]);
 
   if (!isOpen) return null;
+
+  const handleOutfitFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setOutfitUploadError("L'image de tenue est trop volumineuse (max 8 Mo).");
+      return;
+    }
+    setOutfitUploadError(null);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compressed = await compressImageForVision(reader.result, 768, 0.85);
+        setOutfitRefImage(compressed);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const baseOutfits = girlfriend.appearance.availableOutfits && girlfriend.appearance.availableOutfits.length > 0
     ? girlfriend.appearance.availableOutfits
@@ -82,21 +107,25 @@ export const CustomSelfieRequestModal: React.FC<CustomSelfieRequestModalProps> =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customPrompt.trim()) return;
+    if (!customPrompt.trim() && !outfitRefImage) return;
 
     setIsSubmitting(true);
-    const trimmedPrompt = customPrompt.trim();
+    const trimmedPrompt =
+      customPrompt.trim() ||
+      'taking a natural candid mirror or waist-up selfie wearing the exact outfit shown in the clothing reference image, relaxed authentic smile';
     const chosenOutfit = customOutfitInput.trim() || selectedOutfit;
     const isDefaultUntouched = !customOutfitInput.trim() && selectedOutfit === girlfriend.appearance.currentOutfitStyle;
     const promptMentionsClothing = /\b(pyjama|nuisette|peignoir|serviette|jogging|maillot|sportswear|athletic|camisole|robe|sweat|hoodie)\b/i.test(trimmedPrompt);
-    const effectiveCustomOutfit = (isDefaultUntouched && promptMentionsClothing) ? undefined : chosenOutfit;
+    const effectiveCustomOutfit = outfitRefImage
+      ? (customOutfitInput.trim() || undefined)
+      : ((isDefaultUntouched && promptMentionsClothing) ? undefined : chosenOutfit);
 
-    const title = trimmedPrompt.length > 30 
-      ? trimmedPrompt.slice(0, 28) + '...'
-      : trimmedPrompt;
+    const title = customPrompt.trim()
+      ? (trimmedPrompt.length > 30 ? trimmedPrompt.slice(0, 28) + '...' : trimmedPrompt)
+      : 'Selfie avec tenue exemple';
 
     try {
-      await onTriggerSelfie(title, trimmedPrompt, effectiveCustomOutfit);
+      await onTriggerSelfie(title, trimmedPrompt, effectiveCustomOutfit, outfitRefImage || undefined);
       onClose();
     } catch (err) {
       console.error(err);
@@ -166,9 +195,8 @@ export const CustomSelfieRequestModal: React.FC<CustomSelfieRequestModalProps> =
               rows={3}
               value={customPrompt}
               onChange={(e) => setCustomPrompt(e.target.value)}
-              placeholder={`Décris ce que fait ${girlfriend.name} (ex: souriant dans le parc avec ses lunettes de soleil, au volant d'une voiture, assise sur un canapé...).`}
+              placeholder={`Décris ce que fait ${girlfriend.name} (ex: souriant dans le parc avec ses lunettes de soleil, devant un miroir, assise sur un canapé...).`}
               className="w-full bg-slate-900/90 border border-slate-800 focus:border-rose-500/80 rounded-2xl p-3 text-slate-100 placeholder:text-slate-500 focus:outline-none transition leading-relaxed resize-none text-xs"
-              required
             />
           </div>
 
@@ -209,16 +237,90 @@ export const CustomSelfieRequestModal: React.FC<CustomSelfieRequestModalProps> =
               placeholder="Ou décris une autre tenue spécifique..."
               className="w-full bg-slate-900/70 border border-slate-800 focus:border-rose-500/70 rounded-xl px-3 py-2 text-slate-100 placeholder:text-slate-500 focus:outline-none transition text-xs mt-1"
             />
+
+            {/* Optional Outfit Reference Image (Multi-image Qwen-Image / Img2Img) */}
+            <div className="pt-1.5">
+              <input
+                ref={outfitFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleOutfitFileChange}
+                className="hidden"
+              />
+              {!outfitRefImage ? (
+                <button
+                  type="button"
+                  onClick={() => outfitFileInputRef.current?.click()}
+                  className="w-full p-2.5 rounded-xl border border-dashed border-slate-700/90 hover:border-rose-500/50 bg-slate-900/40 hover:bg-rose-500/5 transition flex items-center justify-between gap-3 text-left group"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
+                      <Shirt className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-200 group-hover:text-rose-200 transition">
+                        Ajouter une photo exemple de la tenue (optionnel)
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        Multi-image (Qwen-Image) : 1. Visage de {girlfriend.name} + 2. Tenue à porter
+                      </div>
+                    </div>
+                  </div>
+                  <Upload className="w-4 h-4 text-slate-400 group-hover:text-rose-300 shrink-0" />
+                </button>
+              ) : (
+                <div className="p-2.5 rounded-xl border border-rose-500/40 bg-rose-950/20 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-1 shrink-0">
+                      <img
+                        src={girlfriend.appearance.avatarUrl}
+                        alt={girlfriend.name}
+                        className="w-10 h-10 rounded-lg object-cover border border-emerald-500/40"
+                        title="Image 1 : Visage (Persistance)"
+                      />
+                      <span className="text-slate-500 text-[10px] font-bold">+</span>
+                      <img
+                        src={outfitRefImage}
+                        alt="Tenue exemple"
+                        className="w-10 h-10 rounded-lg object-cover border border-rose-500/50"
+                        title="Image 2 : Tenue exemple"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-rose-200 truncate">
+                        Tenue exemple chargée (Image 2)
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate">
+                        1. Portrait {girlfriend.name} → 2. Vêtement appliqué
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOutfitRefImage(null)}
+                    className="w-7 h-7 rounded-lg bg-slate-800/80 hover:bg-red-500/20 text-slate-400 hover:text-red-300 flex items-center justify-center transition shrink-0"
+                    title="Retirer l'image de tenue"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+              {outfitUploadError && (
+                <p className="text-[11px] text-red-400 mt-1">{outfitUploadError}</p>
+              )}
+            </div>
           </div>
 
           {/* Continuity Guarantee Notice */}
           <div className="p-3 rounded-2xl bg-slate-900/40 border border-slate-800/80 text-[11px] text-slate-400 space-y-1">
             <span className="text-slate-300 font-semibold flex items-center gap-1.5">
               <Wand2 className="w-3.5 h-3.5 text-rose-400" />
-              <span>Continuité visuelle garantie</span>
+              <span>{outfitRefImage ? 'Multi-image : Visage + Tenue exemple' : 'Continuité visuelle garantie'}</span>
             </span>
             <p className="leading-relaxed">
-              Le portrait de référence de {girlfriend.name} (cheveux {girlfriend.appearance.hairColor}, yeux {girlfriend.appearance.eyeColor}, morphologie) est automatiquement injecté pour préserver son visage et son identité.
+              {outfitRefImage
+                ? `Image 1 = portrait de ${girlfriend.name} (visage et identité conservés) · Image 2 = votre exemple de tenue appliqué fidèlement sur elle.`
+                : `Le portrait de référence de ${girlfriend.name} (cheveux ${girlfriend.appearance.hairColor}, yeux ${girlfriend.appearance.eyeColor}, morphologie) est automatiquement injecté pour préserver son visage et son identité.`}
             </p>
           </div>
 
@@ -240,7 +342,7 @@ export const CustomSelfieRequestModal: React.FC<CustomSelfieRequestModalProps> =
             </button>
             <button
               type="submit"
-              disabled={!customPrompt.trim() || isSubmitting}
+              disabled={(!customPrompt.trim() && !outfitRefImage) || isSubmitting}
               className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white font-semibold transition disabled:opacity-50 shadow-lg shadow-rose-500/20 text-xs flex items-center justify-center gap-2 active:scale-95"
             >
               {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}

@@ -25,6 +25,23 @@ async function fetchServerKeyStatus(): Promise<{
   return { hasGeminiKey: false, hasGroqKey: false, hasOpenRouterKey: false, hasNanoGptKey: false };
 }
 
+function formatSlidingMessageForLLM(
+  m: ChatMessage,
+  girlfriendName: string,
+  userName: string
+): string {
+  if (m.sender === 'girlfriend' && (m.selfie || m.visionSummary)) {
+    const visualContext = m.visionSummary
+      || `${m.selfie!.scenarioTitle} — tenue : ${m.selfie!.outfitUsed}${m.selfie!.isSpicy ? ' (mode intime 18+)' : ''}`;
+    return `[Selfie que tu (${girlfriendName}) lui as envoyé dans ce message : ${visualContext}]\n${m.text || ''}`.trim();
+  }
+  if (m.sender === 'user' && (m.userImage || m.visionSummary)) {
+    const visualContext = m.visionSummary || 'photo personnelle envoyée';
+    return `${m.text || ''}\n[Photo que ${userName} t'a envoyée dans ce message : ${visualContext}]`.trim();
+  }
+  return m.text;
+}
+
 /**
  * Executes authentic chat inference across configured real LLM providers
  * (Google Gemini, Groq, OpenRouter, NanoGPT via backend proxies, or Local Ollama/vLLM).
@@ -39,10 +56,23 @@ export async function sendChatMessage(
   context: RealWorldContext,
   config: LLMConfig,
   userImage?: string,
-  chatMode: ChatMode = 'message'
+  chatMode: ChatMode = 'message',
+  isSpicyMode: boolean = false,
+  nightWakeupDirective?: string,
+  turnSubtextDirective?: string
 ): Promise<LLMResponse> {
   const startTime = Date.now();
-  const systemPrompt = buildLightweightSystemPrompt(girlfriend, user, memory, context, config, chatMode);
+  const systemPrompt = buildLightweightSystemPrompt(
+    girlfriend,
+    user,
+    memory,
+    context,
+    config,
+    chatMode,
+    isSpicyMode,
+    nightWakeupDirective,
+    turnSubtextDirective
+  );
   const slidingHistory = getSlidingWindowMessages(history.filter(m => !m.isError), config.maxContextMessages);
 
   if (userImage) {
@@ -76,7 +106,7 @@ export async function sendChatMessage(
       { role: 'system', content: systemPrompt },
       ...slidingHistory.map(m => ({
         role: m.sender === 'user' ? 'user' : 'assistant',
-        content: m.text,
+        content: formatSlidingMessageForLLM(m, girlfriend.name, user.name),
       })),
       { role: 'user', content: userMessageContent },
     ];
@@ -89,7 +119,7 @@ export async function sendChatMessage(
           model: config.model || 'llama3.2-vision',
           messages,
           temperature: config.temperature,
-          max_tokens: 350,
+          max_tokens: 900,
         }),
       });
 
@@ -147,7 +177,7 @@ export async function sendChatMessage(
       { role: 'system', content: systemPrompt },
       ...slidingHistory.map(m => ({
         role: m.sender === 'user' ? 'user' : 'assistant',
-        content: m.text,
+        content: formatSlidingMessageForLLM(m, girlfriend.name, user.name),
       })),
       { role: 'user', content: userContent },
     ];
@@ -252,7 +282,7 @@ export async function sendChatMessage(
       { role: 'system', content: systemPrompt },
       ...slidingHistory.map(m => ({
         role: m.sender === 'user' ? 'user' : 'assistant',
-        content: m.text,
+        content: formatSlidingMessageForLLM(m, girlfriend.name, user.name),
       })),
       { role: 'user', content: userContent },
     ];
@@ -315,7 +345,7 @@ export async function sendChatMessage(
         systemPrompt,
         messages: slidingHistory.map(m => ({
           role: m.sender === 'user' ? 'user' : 'assistant',
-          content: m.text,
+          content: formatSlidingMessageForLLM(m, girlfriend.name, user.name),
         })),
         latestMessage: latestUserText,
         userImage,

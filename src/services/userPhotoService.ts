@@ -1,5 +1,5 @@
 import { UserPersona, SelfieConfig, LLMConfig } from '../types';
-import { compressImageForVision, cropFaceAndShouldersForVision } from './imageUtils';
+import { compressImageForVision, preparePortraitReferenceForImg2Img } from './imageUtils';
 import { logger } from './logger';
 
 export interface GeneratedUserPhotoResult {
@@ -97,9 +97,9 @@ async function hasServerKeyFor(provider: 'nanogpt' | 'openrouter', clientKey?: s
 async function resolveUserReferencePortrait(avatarUrl?: string): Promise<string | undefined> {
   if (!avatarUrl || avatarUrl.startsWith('data:image/svg')) return undefined;
   try {
-    const cropped = await cropFaceAndShouldersForVision(avatarUrl, 512, 0.85);
-    if (cropped && cropped.startsWith('data:image/')) {
-      return cropped;
+    const fullRef = await preparePortraitReferenceForImg2Img(avatarUrl, 1024, 0.92);
+    if (fullRef && fullRef.startsWith('data:image/')) {
+      return fullRef;
     }
   } catch {
     // fallback below
@@ -145,19 +145,13 @@ function buildFluxFallbackUrl(prompt: string, ratio: '3:4' | '9:16' | '1:1', see
 
 function constructFallbackUserPhotoPrompt(
   user: UserPersona,
-  scenePrompt: string,
-  hasReferenceImage: boolean
+  scenePrompt: string
 ): string {
   const genderEn = /femme/i.test(user.gender || '') ? 'woman' : 'man';
   const traitsEn = user.physicalDescription ? translateUserFrenchTokens(user.physicalDescription) : '';
   const sceneEn = translateUserFrenchTokens(scenePrompt || 'candid smiling smartphone selfie');
 
-  const identityPrefix = hasReferenceImage
-    ? 'Preserve strictly and exclusively the face, facial features, eyes, hair, facial hair, and likeness of the person from the reference portrait photo. IGNORE and completely replace the background, environment, and clothing of the reference image, adopting ONLY the new setting and scene described in this prompt.'
-    : '';
-
   return [
-    identityPrefix,
     `Authentic raw candid smartphone photograph of a ${genderEn}${traitsEn ? `, ${traitsEn}` : ''}`,
     sceneEn,
     'candid natural expression, realistic skin texture with natural pores, 35mm smartphone photography, natural lighting, sharp focus',
@@ -181,7 +175,7 @@ export async function generateUserPhoto(
   const referenceImage = await resolveUserReferencePortrait(user.avatarUrl);
   const hasReferenceImage = Boolean(referenceImage);
 
-  let prompt = constructFallbackUserPhotoPrompt(user, scenePrompt, hasReferenceImage);
+  let prompt = constructFallbackUserPhotoPrompt(user, scenePrompt);
   let translatedVia = 'dictionnaire-local';
 
   // Compile a crisp English photography prompt from user profile + French scene description
@@ -206,9 +200,7 @@ export async function generateUserPhoto(
     if (compileRes.ok) {
       const compiledData = await compileRes.json();
       if (compiledData?.compiledPrompt) {
-        prompt = hasReferenceImage
-          ? `Preserve strictly the face, eyes, hair, beard, and likeness from the reference portrait photo while replacing the background and outfit. ${compiledData.compiledPrompt}`
-          : compiledData.compiledPrompt;
+        prompt = compiledData.compiledPrompt;
         translatedVia = `llm:${compiledData.translatedVia || 'auto'}`;
       }
     }
@@ -246,11 +238,7 @@ export async function generateUserPhoto(
   // 1. NanoGPT
   if (!rawImageUrl && routeToNanoGpt && hasNanoGptKey) {
     const modelToUse = resolveNanoGptImageModel(config.imageModel);
-    const supportsFaceRef =
-      modelToUse.includes('qwen-image') ||
-      modelToUse.includes('image-to-image') ||
-      modelToUse.includes('edit') ||
-      modelToUse.includes('hidream-e');
+    const supportsFaceRef = /qwen-image|image-to-image|edit|hidream-e|kontext|seededit|gpt-image|nano-banana|gemini|flux-2|omni/i.test(modelToUse);
     try {
       const res = await fetch('/api/nanogpt/generate-image', {
         method: 'POST',
@@ -259,6 +247,7 @@ export async function generateUserPhoto(
           prompt,
           model: modelToUse,
           aspectRatio: ratio,
+          mode: 'user_photo',
           ...(clientNanoKey ? { apiKey: clientNanoKey } : {}),
           ...(supportsFaceRef && referenceImage ? { referenceImage } : {}),
         }),
@@ -289,7 +278,7 @@ export async function generateUserPhoto(
         body: JSON.stringify({
           prompt,
           model: modelToUse,
-          mode: 'selfie',
+          mode: 'user_photo',
           ...(referenceImage ? { referenceImage } : {}),
           ...(clientOrKey ? { apiKey: clientOrKey } : {}),
         }),
@@ -320,6 +309,7 @@ export async function generateUserPhoto(
         body: JSON.stringify({
           prompt,
           aspectRatio: ratio,
+          mode: 'user_photo',
           ...(referenceImage ? { referenceImage } : {}),
         }),
       });

@@ -103,6 +103,38 @@ export function refreshContextClock(ctx: RealWorldContext, now: Date = new Date(
   };
 }
 
+export function isGirlfriendSleepHours(hours: number, minutes: number = 0): boolean {
+  const totalMinutes = hours * 60 + minutes;
+  return totalMinutes >= 30 && totalMinutes < 7 * 60; // 00:30 to 06:59 local city time
+}
+
+export function getCitySleepStatus(
+  ctx: RealWorldContext,
+  now: Date = new Date()
+): {
+  isNightSleepWindow: boolean;
+  localTime: string;
+  hours: number;
+  minutes: number;
+  timezone: string;
+  city: string;
+} {
+  const city = ctx.city || 'Paris';
+  const cityMeta = POPULAR_CITIES[city] || POPULAR_CITIES['Paris'];
+  const timezone = ctx.timezone || cityMeta.timezone;
+  const clock = getCityLocalClock(now, timezone);
+  const minutePart = Number(clock.currentTime.split(':')[1] || 0);
+  const minutes = Number.isFinite(minutePart) ? minutePart : 0;
+  return {
+    isNightSleepWindow: isGirlfriendSleepHours(clock.hours, minutes),
+    localTime: clock.currentTime,
+    hours: clock.hours,
+    minutes,
+    timezone,
+    city,
+  };
+}
+
 export async function fetchLiveContext(cityName: string = 'Paris'): Promise<RealWorldContext> {
   const now = new Date();
   const cityCoords = POPULAR_CITIES[cityName] || POPULAR_CITIES['Paris'];
@@ -161,5 +193,6 @@ export async function fetchLiveContext(cityName: string = 'Paris'): Promise<Real
     injectWeather: true,
     injectNews: true,
     injectTime: true,
+    enableAutonomousBehavior: true,
   };
 }

@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
-import { X, Camera, Sparkles, Heart, Download, Coffee, Utensils, Sun, BookOpen, Activity, Loader2, RotateCcw, Trash2 } from 'lucide-react';
-import { GirlfriendPersona, SelfieItem, SelfieConfig } from '../types';
+import React, { useState, useRef } from 'react';
+import { X, Camera, Sparkles, Heart, Download, Coffee, Utensils, Sun, BookOpen, Activity, Loader2, RotateCcw, Trash2, Shirt, Archive } from 'lucide-react';
+import { GirlfriendPersona, SelfieItem } from '../types';
 import { SELFIE_SCENARIOS } from '../data/presets';
+import { compressImageForVision } from '../services/imageUtils';
 
 interface SelfieGalleryModalProps {
   isOpen: boolean;
   onClose: () => void;
   girlfriend: GirlfriendPersona;
   selfies: SelfieItem[];
-  onTriggerSelfie: (scenarioTitle: string, snippet: string, customOutfit?: string) => Promise<void>;
+  onTriggerSelfie: (scenarioTitle: string, snippet: string, customOutfit?: string, outfitReferenceImage?: string) => Promise<void>;
   onClearGallery?: () => void;
   onRestoreSampleSelfies?: () => void;
+  onOpenArchives?: () => void;
+  archiveCount?: number;
   isGenerating: boolean;
 }
 
@@ -22,21 +25,57 @@ export const SelfieGalleryModal: React.FC<SelfieGalleryModalProps> = ({
   onTriggerSelfie,
   onClearGallery,
   onRestoreSampleSelfies,
+  onOpenArchives,
+  archiveCount = 0,
   isGenerating,
 }) => {
   const [selectedSelfie, setSelectedSelfie] = useState<SelfieItem | null>(null);
   const [customSceneText, setCustomSceneText] = useState('');
   const [selectedOutfit, setSelectedOutfit] = useState(girlfriend.appearance.currentOutfitStyle);
+  const [outfitRefImage, setOutfitRefImage] = useState<string | null>(null);
+  const [galleryFilter, setGalleryFilter] = useState<'all' | 'standard' | 'spicy'>('all');
+  const outfitFileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
+  const filteredSelfies = selfies.filter((s) => {
+    if (galleryFilter === 'spicy') return Boolean(s.isSpicy);
+    if (galleryFilter === 'standard') return !s.isSpicy;
+    return true;
+  });
+
+  const handleOutfitFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || file.size > 8 * 1024 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const compressed = await compressImageForVision(reader.result, 768, 0.85);
+        setOutfitRefImage(compressed);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleQuickScenario = async (title: string, snippet: string) => {
-    await onTriggerSelfie(title, snippet, selectedOutfit);
+    await onTriggerSelfie(
+      title,
+      snippet,
+      outfitRefImage ? undefined : selectedOutfit,
+      outfitRefImage || undefined
+    );
   };
 
   const handleCustomScenarioSubmit = async () => {
-    if (customSceneText.trim()) {
-      await onTriggerSelfie('Selfie personnalisé', customSceneText.trim(), selectedOutfit);
+    if (customSceneText.trim() || outfitRefImage) {
+      const prompt = customSceneText.trim() || 'candid mirror or waist-up selfie wearing the exact outfit shown in the clothing reference image';
+      await onTriggerSelfie(
+        customSceneText.trim() ? 'Selfie personnalisé' : 'Selfie tenue exemple',
+        prompt,
+        outfitRefImage ? undefined : selectedOutfit,
+        outfitRefImage || undefined
+      );
       setCustomSceneText('');
     }
   };
@@ -68,12 +107,29 @@ export const SelfieGalleryModal: React.FC<SelfieGalleryModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenArchives && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenArchives();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-rose-300 transition flex items-center gap-1.5 cursor-pointer tabular-nums"
+                title="Voir les photos de vos anciennes Girlfriends archivées"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Photos de mes Ex ({archiveCount})</span>
+                <span className="sm:hidden">Ex ({archiveCount})</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Content */}
@@ -120,7 +176,44 @@ export const SelfieGalleryModal: React.FC<SelfieGalleryModalProps> = ({
             </div>
 
             {/* Custom Scene Input */}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={outfitFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleOutfitFileChange}
+                className="hidden"
+              />
+              {!outfitRefImage ? (
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => outfitFileInputRef.current?.click()}
+                  title="Importer une image exemple de la tenue à porter (multi-image Qwen-Image)"
+                  className="px-3 py-2 rounded-xl border border-slate-700 bg-slate-900/80 hover:border-rose-500/50 hover:text-rose-200 text-xs text-slate-300 flex items-center gap-1.5 transition disabled:opacity-50"
+                >
+                  <Shirt className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Tenue photo</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl border border-rose-500/40 bg-rose-950/30">
+                  <img
+                    src={outfitRefImage}
+                    alt="Tenue"
+                    className="w-6 h-6 rounded object-cover"
+                    title="Image 2 : Tenue exemple"
+                  />
+                  <span className="text-[11px] text-rose-200">Tenue #2</span>
+                  <button
+                    type="button"
+                    onClick={() => setOutfitRefImage(null)}
+                    className="text-slate-400 hover:text-red-300"
+                    title="Retirer la photo de tenue"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
               <input
                 type="text"
                 disabled={isGenerating}
@@ -128,10 +221,10 @@ export const SelfieGalleryModal: React.FC<SelfieGalleryModalProps> = ({
                 onChange={(e) => setCustomSceneText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleCustomScenarioSubmit()}
                 placeholder="Ou décris une scène sur-mesure (ex: Dans un musée devant une peinture, souriant avec son café)..."
-                className="flex-1 text-xs bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500 disabled:opacity-50"
+                className="flex-1 min-w-[220px] text-xs bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500 disabled:opacity-50"
               />
               <button
-                disabled={isGenerating || !customSceneText.trim()}
+                disabled={isGenerating || (!customSceneText.trim() && !outfitRefImage)}
                 onClick={handleCustomScenarioSubmit}
                 className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-xs font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-50"
               >
@@ -150,9 +243,29 @@ export const SelfieGalleryModal: React.FC<SelfieGalleryModalProps> = ({
 
           {/* Photo Gallery Grid */}
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs font-semibold text-white">Galerie ({selfies.length} photos)</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-xs font-semibold text-white">Galerie ({filteredSelfies.length} photos)</h3>
+                <div className="flex items-center gap-1 p-0.5 bg-slate-900 border border-slate-800 rounded-lg">
+                  {[
+                    { id: 'all' as const, label: 'Toutes' },
+                    { id: 'standard' as const, label: 'Classiques' },
+                    { id: 'spicy' as const, label: 'Privé 🔥' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setGalleryFilter(tab.id)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition ${
+                        galleryFilter === tab.id
+                          ? 'bg-rose-500/25 text-rose-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
                 {selfies.length > 0 && onClearGallery && (
                   <button
                     onClick={onClearGallery}
@@ -174,31 +287,39 @@ export const SelfieGalleryModal: React.FC<SelfieGalleryModalProps> = ({
                     <span>Restaurer photos exemples</span>
                   </button>
                 )}
-                {selfies.length > 0 && (
+                {filteredSelfies.length > 0 && (
                   <span className="text-[11px] text-slate-500">Cliquez pour voir en plein écran</span>
                 )}
               </div>
             </div>
 
-            {selfies.length === 0 ? (
+            {filteredSelfies.length === 0 ? (
               <div className="py-12 px-6 rounded-2xl bg-slate-900/40 border border-slate-800 text-center flex flex-col items-center justify-center space-y-3">
                 <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
                   <Camera className="w-6 h-6" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-semibold text-white">L'album privé est vide</h4>
+                  <h4 className="text-xs font-semibold text-white">
+                    {galleryFilter === 'spicy' ? 'Aucune photo privée pour le moment' : "L'album privé est vide"}
+                  </h4>
                   <p className="text-[11px] text-slate-400 mt-1 max-w-sm">
-                    Demandez un selfie spontané à <strong>{girlfriend.name}</strong> ci-dessus ou en pleine discussion pour enrichir votre album !
+                    {galleryFilter === 'spicy'
+                      ? `Utilisez le bouton « Selfie Coquin 🔞 » dans le chat pour prendre des poses et tenues privées avec ${girlfriend.name}.`
+                      : `Demandez un selfie spontané à ${girlfriend.name} ci-dessus ou en pleine discussion pour enrichir votre album !`}
                   </p>
                 </div>
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {selfies.map((selfie) => (
+                {filteredSelfies.map((selfie) => (
                   <div
                     key={selfie.id}
                     onClick={() => setSelectedSelfie(selfie)}
-                    className="group relative rounded-2xl overflow-hidden aspect-[9/16] bg-slate-900 border border-slate-800/80 cursor-pointer shadow-md hover:border-rose-500/50 transition-all duration-200"
+                    className={`group relative rounded-2xl overflow-hidden aspect-[9/16] bg-slate-900 border cursor-pointer shadow-md transition-all duration-200 ${
+                      selfie.isSpicy
+                        ? 'border-amber-500/35 hover:border-amber-400/70'
+                        : 'border-slate-800/80 hover:border-rose-500/50'
+                    }`}
                   >
                     <img
                       src={selfie.url}

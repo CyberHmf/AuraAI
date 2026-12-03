@@ -25,8 +25,9 @@ export function getAvailableBrowserVoices(): SpeechSynthesisVoice[] {
 
 /**
  * Synthesizes and plays speech using the configured provider:
- * 1. Web Speech API (Free, neural, zero token, client-side)
- * 2. Local GPU TTS endpoint (XTTS-v2 / Piper / AllTalk via proxy)
+ * 1. Edge TTS (Free, neural, server-side)
+ * 2. Web Speech API (browser-native)
+ * 3. Local TTS endpoint (XTTS-v2 / Piper / AllTalk via proxy)
  */
 export async function speakMessage(
   text: string,
@@ -43,22 +44,28 @@ export async function speakMessage(
 
   const provider = voiceConfig?.provider || 'webspeech';
 
-  // 1. LOCAL GPU TTS (XTTS-v2 / Piper / AllTalk)
-  if (provider === 'local_gpu' && voiceConfig?.localGpuEndpoint) {
+  // Edge TTS runs on the server because its Read Aloud API rejects browser clients.
+  const isEdgeTts = provider === 'edge_tts';
+  if (isEdgeTts || (provider === 'local_gpu' && voiceConfig?.localGpuEndpoint)) {
     try {
       if (onStart) onStart();
-      const res = await fetch('/api/tts-proxy', {
+      const res = await fetch(isEdgeTts ? '/api/tts-edge' : '/api/tts-proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          endpoint: voiceConfig.localGpuEndpoint,
+        body: JSON.stringify(isEdgeTts ? {
           text: cleanText,
-          voice: voiceConfig.edgeVoice || 'female_warm',
-          speed: voiceConfig.rate || 1.0,
+          voice: voiceConfig?.edgeVoice || 'fr-FR-VivienneMultilingualNeural',
+          rate: voiceConfig?.rate ?? 1.0,
+          pitch: voiceConfig?.pitch ?? 1.0,
+        } : {
+          endpoint: voiceConfig?.localGpuEndpoint,
+          text: cleanText,
+          voice: voiceConfig?.edgeVoice || 'female_warm',
+          speed: voiceConfig?.rate || 1.0,
         }),
       });
 
-      if (!res.ok) throw new Error('Local GPU TTS failed');
+      if (!res.ok) throw new Error(`${isEdgeTts ? 'Edge TTS' : 'Local TTS'} failed`);
       const blob = await res.blob();
       const audioUrl = URL.createObjectURL(blob);
       const audio = new Audio(audioUrl);
@@ -74,7 +81,7 @@ export async function speakMessage(
       await audio.play();
       return true;
     } catch (err) {
-      console.warn('Local GPU TTS failed, falling back to Web Speech API:', err);
+      console.warn(`${isEdgeTts ? 'Edge TTS' : 'Local TTS'} failed, falling back to Web Speech API:`, err);
       // Fallback to Web Speech API below
     }
   }

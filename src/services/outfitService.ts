@@ -1,8 +1,14 @@
-import { GirlfriendPersona, LLMConfig, RealWorldContext } from '../types';
+import { CalendarEvent, GirlfriendPersona, LLMConfig, RealWorldContext } from '../types';
 import { POPULAR_CITIES, refreshContextClock } from './contextService';
 import { logger } from './logger';
 
 export const AUTO_OUTFIT_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 heures
+
+export interface AdaptiveOutfitOptions {
+  isSpicyMode?: boolean;
+  todayEvents?: CalendarEvent[];
+  upcomingEvents?: CalendarEvent[];
+}
 
 export function isBlankOnboardingPersona(girlfriend: GirlfriendPersona): boolean {
   return (
@@ -14,6 +20,7 @@ export function isBlankOnboardingPersona(girlfriend: GirlfriendPersona): boolean
 /**
  * Détermine si la tenue de la compagne doit être renouvelée automatiquement :
  * - Jamais sur le modèle vierge d'onboarding avant création
+ * - Changement de mode Classique <-> Mode Coquin
  * - Premier déclenchement / aucune date enregistrée
  * - Changement de ville
  * - Premier message / première ouverture d'un nouveau jour calendaire (heure locale de sa ville)
@@ -22,13 +29,15 @@ export function isBlankOnboardingPersona(girlfriend: GirlfriendPersona): boolean
 export function shouldAutoUpdateOutfit(
   girlfriend: GirlfriendPersona,
   rawContext: RealWorldContext,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  isSpicyMode: boolean = false
 ): boolean {
   if (isBlankOnboardingPersona(girlfriend)) return false;
 
   const ctx = refreshContextClock(rawContext, new Date(nowMs));
-  const { lastAutoOutfitAt, lastAutoOutfitDate, lastAutoOutfitCity } = girlfriend.appearance;
+  const { lastAutoOutfitAt, lastAutoOutfitDate, lastAutoOutfitCity, lastAutoOutfitSpicy } = girlfriend.appearance;
 
+  if (typeof lastAutoOutfitSpicy === 'boolean' && lastAutoOutfitSpicy !== Boolean(isSpicyMode)) return true;
   if (!lastAutoOutfitAt || !lastAutoOutfitDate) return true;
   if (lastAutoOutfitCity && lastAutoOutfitCity !== ctx.city) return true;
   if (ctx.localDateKey && lastAutoOutfitDate !== ctx.localDateKey) return true;
@@ -46,11 +55,12 @@ function parseLocalHour(currentTime: string): number {
 
 /**
  * Fallback déterministe intelligent si aucun LLM n'est joignable.
- * Combine style principal, heure locale, météo/température et ton de personnalité.
+ * Prend désormais en compte Mode Coquin, les événements datés du jour, le style principal, l'heure et la météo.
  */
 export function buildFallbackAdaptiveOutfit(
   girlfriend: GirlfriendPersona,
-  rawContext: RealWorldContext
+  rawContext: RealWorldContext,
+  options: AdaptiveOutfitOptions = {}
 ): string {
   const ctx = refreshContextClock(rawContext);
   const hour = parseLocalHour(ctx.currentTime);
@@ -69,6 +79,67 @@ export function buildFallbackAdaptiveOutfit(
     const idx = (hour + Math.abs(Math.round(temp)) + (ctx.isWeekend ? 1 : 0)) % pool.length;
     return pool[idx];
   };
+
+  // 0. MODE COQUIN : tenue intime, séduisante et fidèle à son style
+  if (options.isSpicyMode) {
+    if (mainStyle.includes('rock') || mainStyle.includes('street') || tone === 'rebel' || tone === 'gothic') {
+      return pickDifferent([
+        'Ensemble de lingerie en dentelle noire fine & bas autofixants',
+        'Body en dentelle noire échancré sous un kimono court en satin noir',
+        'Grand t-shirt rock oversize entrouvert sur un ensemble dentelle noire',
+      ]);
+    }
+    if (mainStyle.includes('riche') || mainStyle.includes('haute couture')) {
+      return pickDifferent([
+        'Ensemble lingerie en soie champagne & fine dentelle sous un déshabillé fluide',
+        'Nuisette en satin bordeaux fendue à fines bretelles & dentelle délicate',
+        'Body en dentelle ivoire raffiné & kimono léger en soie satinée',
+      ]);
+    }
+    if (mainStyle.includes('bohème') || mainStyle.includes('vintage')) {
+      return pickDifferent([
+        'Ensemble soutien-gorge & culotte en dentelle bordeaux sous chemise entrouverte',
+        'Nuisette courte en soie rose poudré & fine dentelle ajourée',
+      ]);
+    }
+    return pickDifferent([
+      'Ensemble soutien-gorge & culotte en dentelle noire fine avec déshabillé satiné ouvert',
+      'Chemise blanche d’homme entrouverte sur ensemble lingerie fine en dentelle',
+      'Nuisette courte en satin bordeaux très échancrée & fine dentelle',
+    ]);
+  }
+
+  // 0b. ÉVÉNEMENT DU JOUR DANS LE CALENDRIER (si pas de mode coquin prioritaire)
+  const todayEvents = options.todayEvents || [];
+  if (todayEvents.length > 0) {
+    const primaryEvent = todayEvents[0];
+    if (primaryEvent.outfitHint && primaryEvent.outfitHint.trim().length >= 5) {
+      return primaryEvent.outfitHint.trim();
+    }
+    const eventBlob = `${primaryEvent.title} ${primaryEvent.category} ${primaryEvent.location || ''}`.toLowerCase();
+    if (/d[îi]ner|resto|restaurant|soir[ée]e|gala|date|rendez-vous|anniversaire/.test(eventBlob)) {
+      return temp < 14
+        ? pickDifferent([
+            'Robe midi moulante noire chic sous manteau long cintré & bottines à talons',
+            'Chemisier fluide en soie champagne, pantalon tailleur & manteau élégant',
+          ])
+        : pickDifferent([
+            'Robe de soirée fluide satinée noire & escarpins délicats',
+            'Ensemble chic caraco en soie & jupe midi fendue avec sandales fines',
+          ]);
+    }
+    if (/vol|avion|train|voyage|d[ée]part|paris|a[ée]roport|trip|meeting/.test(eventBlob)) {
+      return temp < 14
+        ? pickDifferent([
+            'Trench beige confortable sur pull doux en cachemire, jean souple & baskets chics',
+            'Ensemble maille cosy de voyage, manteau léger & sneakers blanches',
+          ])
+        : pickDifferent([
+            'Chemise légère en lin sur débardeur blanc, pantalon fluide de voyage & sneakers',
+            'Veste légère, top doux en coton & jean confortable pour le trajet',
+          ]);
+    }
+  }
 
   // 1. Nuit / très tôt le matin (23h -> 07h29)
   if (hour >= 23 || hour < 7 || (hour === 7 && parseInt(ctx.currentTime.split(':')[1] || '0', 10) < 30)) {
@@ -260,16 +331,29 @@ export function buildFallbackAdaptiveOutfit(
 
 /**
  * Appelle le LLM serveur pour suggérer une tenue réaliste en français
- * en tenant compte de TOUS les paramètres (style, métier, traits, ville, heure locale, jour, météo).
+ * en tenant compte du style, métier, ville, heure locale, météo, événements du calendrier et Mode Coquin.
  * Bascule silencieusement sur un fallback déterministe fiable si hors-ligne ou trop lent.
  */
 export async function suggestAdaptiveOutfit(
   girlfriend: GirlfriendPersona,
   rawContext: RealWorldContext,
-  llmConfig: LLMConfig
+  llmConfig: LLMConfig,
+  options: AdaptiveOutfitOptions = {}
 ): Promise<{ outfit: string; generatedVia: string }> {
   const ctx = refreshContextClock(rawContext);
   const cityMeta = POPULAR_CITIES[ctx.city];
+  const todayEvents = (options.todayEvents || []).map(ev => ({
+    title: ev.title,
+    time: ev.time || '',
+    category: ev.category,
+    location: ev.location || '',
+    outfitHint: ev.outfitHint || '',
+  }));
+  const upcomingEvents = (options.upcomingEvents || []).slice(0, 3).map(ev => ({
+    date: ev.date,
+    title: ev.title,
+    category: ev.category,
+  }));
 
   try {
     const res = await fetch('/api/suggest-outfit', {
@@ -297,6 +381,9 @@ export async function suggestAdaptiveOutfit(
           timeOfDay: ctx.timeOfDay,
           dayOfWeek: ctx.dayOfWeek || '',
           isWeekend: Boolean(ctx.isWeekend),
+          isSpicyMode: Boolean(options.isSpicyMode),
+          todayEvents,
+          upcomingEvents,
         },
         llmConfig,
       }),
@@ -307,12 +394,14 @@ export async function suggestAdaptiveOutfit(
       const data = await res.json();
       if (typeof data?.outfit === 'string' && data.outfit.trim().length >= 6) {
         const outfit = data.outfit.trim();
-        logger.info('RUNTIME', `Tenue adaptée automatiquement (${data.generatedVia || 'llm'}) : ${outfit}`, {
+        logger.info('RUNTIME', `Tenue adaptée automatiquement (${data.generatedVia || 'llm'}${options.isSpicyMode ? ' · Coquin' : ''}) : ${outfit}`, {
           city: ctx.city,
           time: ctx.currentTime,
           dayOfWeek: ctx.dayOfWeek,
           temp: `${ctx.temperature}°C`,
           weather: ctx.weatherCondition,
+          isSpicyMode: Boolean(options.isSpicyMode),
+          todayEventsCount: todayEvents.length,
         });
         return { outfit, generatedVia: data.generatedVia || 'llm' };
       }
@@ -321,13 +410,15 @@ export async function suggestAdaptiveOutfit(
     // Fallback transparent ci-dessous
   }
 
-  const fallbackOutfit = buildFallbackAdaptiveOutfit(girlfriend, ctx);
-  logger.info('RUNTIME', `Tenue adaptée automatiquement (fallback local) : ${fallbackOutfit}`, {
+  const fallbackOutfit = buildFallbackAdaptiveOutfit(girlfriend, ctx, options);
+  logger.info('RUNTIME', `Tenue adaptée automatiquement (fallback local${options.isSpicyMode ? ' · Coquin' : ''}) : ${fallbackOutfit}`, {
     city: ctx.city,
     time: ctx.currentTime,
     dayOfWeek: ctx.dayOfWeek,
     temp: `${ctx.temperature}°C`,
     weather: ctx.weatherCondition,
+    isSpicyMode: Boolean(options.isSpicyMode),
+    todayEventsCount: todayEvents.length,
   });
   return { outfit: fallbackOutfit, generatedVia: 'fallback' };
 }

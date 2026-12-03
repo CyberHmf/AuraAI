@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, UserCheck, Sparkles, Heart, Shirt, Sliders, 
-  RotateCcw, Camera, Check, Plus, Trash2, Eye, HelpCircle, Loader2, RefreshCw, Code, Copy, ArrowRight, ArrowLeft, Upload
+  RotateCcw, Camera, Check, Plus, Trash2, Eye, HelpCircle, Loader2, RefreshCw, Code, Copy, ArrowRight, ArrowLeft, Upload, Maximize2, Download
 } from 'lucide-react';
 import { GirlfriendPersona, UserPersona, BodyProfile, SelfieConfig, LLMConfig } from '../types';
 import { createBlankCustomPersona, BLANK_CUSTOM_AVATAR_PLACEHOLDER } from '../data/presets';
 import { generateInitialPortraitWithProtocol, compileVisualAnchorPrompt } from '../services/selfieService';
+import { compressImageForVision } from '../services/imageUtils';
 import { Globe } from 'lucide-react';
 
 interface PersonaCustomizerModalProps {
@@ -159,6 +160,8 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
   const [activeGeneratingStep, setActiveGeneratingStep] = useState<string>('');
   const [isGeneratingPortrait, setIsGeneratingPortrait] = useState(false);
   const [previewGeneratedAvatar, setPreviewGeneratedAvatar] = useState<string | null>(null);
+  const [baseFaceImage, setBaseFaceImage] = useState<string | null>(null);
+  const [portraitZoomUrl, setPortraitZoomUrl] = useState<string | null>(null);
   const [customPortraitPrompt, setCustomPortraitPrompt] = useState('');
   const [selectedRatio, setSelectedRatio] = useState<'3:4' | '9:16'>('3:4');
   const [showJsonPreview, setShowJsonPreview] = useState(false);
@@ -169,6 +172,7 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
     hasOpenRouterKey: false,
   });
   const userAvatarInputRef = useRef<HTMLInputElement>(null);
+  const baseFaceInputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
   const lastHandledRetryRef = useRef(0);
 
@@ -230,6 +234,8 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
       setGf(JSON.parse(JSON.stringify(girlfriend)));
       setUsr(JSON.parse(JSON.stringify(user)));
       setPreviewGeneratedAvatar(null);
+      setBaseFaceImage(null);
+      setPortraitZoomUrl(null);
       setCustomPortraitPrompt('');
       setShowJsonPreview(false);
       setPortraitRegenCount(0);
@@ -318,7 +324,8 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
         selfieConfig,
         skipConfigPrompt,
         nextNonce,
-        llmConfig
+        llmConfig,
+        baseFaceImage || undefined
       );
 
       if (res.status === 'needs_openrouter_config') {
@@ -372,9 +379,34 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
     const blank = createBlankCustomPersona();
     setGf(blank);
     setPreviewGeneratedAvatar(null);
+    setBaseFaceImage(null);
+    setPortraitZoomUrl(null);
     setCustomPortraitPrompt('');
     setActiveTab('identity');
     triggerToast("Nouveau profil vierge prêt ! Définissez son prénom et ses critères.");
+  };
+
+  const handleBaseFaceUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      triggerToast("L'image de visage est trop volumineuse (max 8 Mo)");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        try {
+          const compressed = await compressImageForVision(reader.result, 1024, 0.9);
+          setBaseFaceImage(compressed);
+          triggerToast('Photo de visage de base prête pour la génération !');
+        } catch {
+          setBaseFaceImage(reader.result);
+        }
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleUserAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -544,13 +576,23 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-[#131622]/80 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-500 p-0.5 shadow-lg shadow-rose-500/20">
+            <button
+              type="button"
+              onClick={() => {
+                const url = previewGeneratedAvatar || gf.appearance.avatarUrl;
+                if (url && !url.startsWith('data:image/svg+xml') && url !== BLANK_CUSTOM_AVATAR_PLACEHOLDER) {
+                  setPortraitZoomUrl(url);
+                }
+              }}
+              className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-500 p-0.5 shadow-lg shadow-rose-500/20 cursor-pointer hover:scale-105 transition"
+              title="Cliquer pour voir le portrait en grand"
+            >
               <img 
-                src={gf.appearance.avatarUrl} 
+                src={previewGeneratedAvatar || gf.appearance.avatarUrl} 
                 alt={gf.name} 
                 className="w-full h-full rounded-2xl object-cover" 
               />
-            </div>
+            </button>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-semibold text-white">Personnalisation de {gf.name}</h2>
@@ -1359,25 +1401,106 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-4 items-center pt-1">
-                  {/* Avatar Preview */}
-                  <div className={`relative ${selectedRatio === '3:4' ? 'w-32 sm:w-36 aspect-[3/4]' : 'w-32 sm:w-36 aspect-[9/16]'} rounded-2xl overflow-hidden border-2 border-purple-500/50 bg-black shrink-0 shadow-xl flex items-center justify-center`}>
-                    <img
-                      src={previewGeneratedAvatar || gf.appearance.avatarUrl}
-                      alt={gf.name}
-                      className="w-full h-full object-cover object-top"
-                    />
-                    {isGeneratingPortrait && (
-                      <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center gap-2 text-white p-2 text-center backdrop-blur-sm">
-                        <Loader2 className="w-7 h-7 animate-spin text-rose-400" />
-                        <span className="text-[11px] text-rose-200 font-medium leading-tight">
-                          {activeGeneratingStep || 'Génération du portrait en cours...'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  {/* Avatar Preview (clickable to zoom in large modal) */}
+                  {(() => {
+                    const displayedUrl = previewGeneratedAvatar || gf.appearance.avatarUrl;
+                    const canZoom = Boolean(
+                      displayedUrl &&
+                      !displayedUrl.startsWith('data:image/svg+xml') &&
+                      displayedUrl !== BLANK_CUSTOM_AVATAR_PLACEHOLDER &&
+                      !isGeneratingPortrait
+                    );
+                    return (
+                      <button
+                        type="button"
+                        disabled={!canZoom}
+                        onClick={() => canZoom && setPortraitZoomUrl(displayedUrl)}
+                        title={canZoom ? 'Cliquer pour afficher le portrait en grand' : undefined}
+                        className={`group relative ${selectedRatio === '3:4' ? 'w-32 sm:w-36 aspect-[3/4]' : 'w-32 sm:w-36 aspect-[9/16]'} rounded-2xl overflow-hidden border-2 border-purple-500/50 bg-black shrink-0 shadow-xl flex items-center justify-center ${
+                          canZoom ? 'cursor-pointer hover:border-rose-400 transition' : 'cursor-default'
+                        }`}
+                      >
+                        <img
+                          src={displayedUrl}
+                          alt={gf.name}
+                          className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition duration-300"
+                        />
+                        {canZoom && (
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 flex items-center justify-center gap-1 text-[10px] font-medium text-white/95 opacity-85 group-hover:opacity-100 transition">
+                            <Maximize2 className="w-3 h-3 text-rose-300" />
+                            <span>Agrandir</span>
+                          </div>
+                        )}
+                        {isGeneratingPortrait && (
+                          <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center gap-2 text-white p-2 text-center backdrop-blur-sm">
+                            <Loader2 className="w-7 h-7 animate-spin text-rose-400" />
+                            <span className="text-[11px] text-rose-200 font-medium leading-tight">
+                              {activeGeneratingStep || 'Génération du portrait en cours...'}
+                            </span>
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })()}
 
-                  {/* Actions & Prompt */}
+                  {/* Actions, Optional Base Face & Prompt */}
                   <div className="flex-1 space-y-2.5 w-full">
+                    {/* Optional Base Face Upload */}
+                    <div className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800/90 space-y-2">
+                      <input
+                        ref={baseFaceInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleBaseFaceUpload}
+                        className="hidden"
+                      />
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {baseFaceImage && (
+                            <button
+                              type="button"
+                              onClick={() => setPortraitZoomUrl(baseFaceImage)}
+                              className="w-9 h-9 rounded-lg overflow-hidden border border-rose-500/50 bg-black shrink-0 cursor-pointer hover:opacity-90"
+                              title="Voir la photo de base en grand"
+                            >
+                              <img src={baseFaceImage} alt="Visage de base" className="w-full h-full object-cover" />
+                            </button>
+                          )}
+                          <div className="min-w-0">
+                            <span className="block text-[11px] font-semibold text-slate-200 truncate">
+                              Photo de visage de base (optionnel)
+                            </span>
+                            <span className="block text-[10px] text-slate-400">
+                              {baseFaceImage
+                                ? 'Visage respecté et adapté avec vos cheveux, yeux, teint & tenue'
+                                : 'Son visage sera respecté puis ajusté selon vos critères ci-dessus'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => baseFaceInputRef.current?.click()}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-slate-200 flex items-center gap-1.5 transition cursor-pointer"
+                          >
+                            <Upload className="w-3 h-3 text-rose-400" />
+                            <span>{baseFaceImage ? 'Changer' : 'Importer'}</span>
+                          </button>
+                          {baseFaceImage && (
+                            <button
+                              type="button"
+                              onClick={() => setBaseFaceImage(null)}
+                              className="px-2 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-[11px] text-red-300 transition cursor-pointer"
+                              title="Retirer la photo de visage de base"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     <label className="block text-[11px] text-slate-300 font-medium">
                       Précisions d'ambiance pour ce portrait (optionnel) :
                     </label>
@@ -1707,6 +1830,84 @@ export const PersonaCustomizerModal: React.FC<PersonaCustomizerModalProps> = ({
         </div>
 
       </div>
+
+      {/* Large Portrait Preview Modal (Lightbox) */}
+      {portraitZoomUrl && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 bg-black/95 backdrop-blur-md animate-in fade-in duration-200"
+          onClick={() => setPortraitZoomUrl(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[92dvh] flex flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between gap-3 text-white">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold truncate">
+                  {portraitZoomUrl === baseFaceImage
+                    ? 'Photo de visage de base'
+                    : `Portrait de ${gf.name}, ${gf.age} ans`}
+                </h3>
+                {portraitZoomUrl !== baseFaceImage && (
+                  <p className="text-xs text-slate-400 truncate">
+                    {gf.appearance.hairColor} · {gf.appearance.eyeColor} · {gf.appearance.currentOutfitStyle}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={portraitZoomUrl}
+                  download={`${(gf.name || 'portrait').toLowerCase()}-portrait.jpg`}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5 text-rose-400" />
+                  <span className="hidden xs:inline">Télécharger</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPortraitZoomUrl(null)}
+                  className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 transition cursor-pointer"
+                  aria-label="Fermer l'aperçu"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex items-center justify-center max-h-[74dvh] w-full">
+              <img
+                src={portraitZoomUrl}
+                alt={gf.name}
+                className="max-h-[74dvh] w-auto max-w-full rounded-2xl object-contain border border-slate-800 shadow-2xl"
+              />
+            </div>
+
+            <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+              {previewGeneratedAvatar && portraitZoomUrl === previewGeneratedAvatar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPortraitZoomUrl(null);
+                    void handleAdoptAvatar();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-600/25"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Adopter ce Portrait</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPortraitZoomUrl(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

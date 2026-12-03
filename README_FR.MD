@@ -2,14 +2,12 @@
 
 > 🌐 **[English Version (README.md)](./README.md)** · **Version Française (actuelle)**
 
-[![CI](https://github.com/CyberHmf/AuraAI/actions/workflows/ci.yml/badge.svg)](https://github.com/CyberHmf/AuraAI/actions/workflows/ci.yml)
-
 <p align="center">
   <img src="./docs/demo-fr.gif" alt="Démo d'Aura AI : persona, chat, selfies, mémoire tokens, journal" width="800" />
 </p>
 
 > **Application Web Progressive (PWA) de nouvelle génération.**  
-> Spécialement conçue pour **résoudre le problème de surconsommation monstrueuse de tokens** grâce à une architecture mémoire ultra-légère inspirée de *JanitorAI / World-Info*, avec **Vision multimodale**, **selfies au visage constant (*Face Anchor*)**, **détecteur de jalousie interactif**, **notes vocales WhatsApp animées**, **synthèse vocale TTS (Web Speech gratuite & GPU Local)** et **ancrage dans le monde réel (météo & actualités en direct)**.
+> Spécialement conçue pour **résoudre le problème de surconsommation monstrueuse de tokens** grâce à une architecture mémoire ultra-légère inspirée de *JanitorAI / World-Info*, avec **Vision multimodale**, **selfies au visage constant (*Face Anchor*)**, **détecteur de jalousie interactif**, **notes vocales WhatsApp animées**, **synthèse vocale TTS (Edge TTS, Web Speech & serveur local)** et **ancrage dans le monde réel (météo & actualités en direct)**.
 
 ---
 
@@ -38,7 +36,7 @@ L'application est entièrement prête pour être conteneurisée et lancée en lo
 
 1. **Cloner le dépôt ou ouvrir le dossier du projet** :
    ```bash
-   git clone https://github.com/CyberHmf/AuraAI.git
+   git clone <URL_DU_DEPOT>
    cd AuraAI
    ```
 
@@ -142,7 +140,7 @@ L'application est disponible par défaut sur : **`http://localhost:9876`** (conf
 ### 5. 🎙️ Notes Vocales WhatsApp avec Visualiseur Audio Animé
 - **Bulle vocale style WhatsApp/Telegram** : Intégrée directement dans le flux de messages avec avatar, nom, minuteur (`0:05 / 0:14`) et statut (*Message vocal* ou *Chuchotement secret 🤫*).
 - **Visualiseur à ondes audio** : Les barres de spectrogramme s'animent et progressent en temps réel pendant la lecture (`1x`, `1.5x`, `2x` + transcription dépliable).
-- **100% Gratuit** : Fonctionne nativement avec la synthèse vocale intégrée du navigateur (**Web Speech API**) ou votre serveur GPU local (**XTTS-v2 / Piper / AllTalk**).
+- **Choix du moteur TTS** : **Edge TTS** (gratuit, en ligne, sans GPU) avec les voix françaises Ariane, Denise et Vivienne, **Web Speech API**, ou serveur TTS local (**XTTS-v2 / Piper / AllTalk**).
 
 ### 6. 🧖‍♀️ Scénarios de Selfies Candid & 🧹 Double Option de Réinitialisation
 - **Garantie zéro déformation & Face Anchor invariant** : Chaque photo préserve strictement la structure faciale, la coupe et les traits de votre compagne (*Sortie de douche 🧖‍♀️, Sous la couette 🌙, Miroir & Tenue, Gothique aux chandelles, Rebelle rock cuir...*).
@@ -177,7 +175,8 @@ Ouvrez le panneau **Moteurs & LLM** (icône en haut à droite) :
 2. Utilisez des modèles gratuits comme `meta-llama/llama-3.2-3b-instruct:free` ou des modèles vision très économiques.
 
 ### Option D : Voix & TTS
-- **Web Speech API (Par défaut)** : Totalement gratuite, aucune latence, utilise les voix synthétiques féminines installées sur votre OS/navigateur.
+- **Edge TTS** : Gratuit et sans GPU, nécessite Internet. Voix françaises disponibles : `fr-CH-ArianeNeural`, `fr-FR-DeniseNeural` et `fr-FR-VivienneMultilingualNeural`.
+- **Web Speech API** : Utilise les voix synthétiques installées sur votre OS/navigateur.
 - **Serveur TTS Local GPU** : Compatible avec **XTTS-v2** ou **AllTalk TTS** (`http://host.docker.internal:8020/v1/audio/speech`).
 
 ---

@@ -42,6 +42,7 @@ export interface GirlfriendPersona {
     lastAutoOutfitAt?: number;
     lastAutoOutfitDate?: string;
     lastAutoOutfitCity?: string;
+    lastAutoOutfitSpicy?: boolean;
   };
   voice: {
     pitch: number;
@@ -80,15 +81,90 @@ export interface JealousyState {
   lastTriggeredAt?: string;
 }
 
+export type EmotionCategory =
+  | 'tendresse'
+  | 'amour_profond'
+  | 'joie_complicite'
+  | 'desir_coquin'
+  | 'jalousie'
+  | 'colere'
+  | 'tristesse'
+  | 'embarras'
+  | 'honte'
+  | 'manque';
+
+export type HiddenThoughtCategory =
+  | 'pokerface'
+  | 'desir_cache'
+  | 'fierte'
+  | 'doute'
+  | 'tendresse_retenue'
+  | 'jalousie_cachee'
+  | 'non_dit';
+
+export interface HiddenThought {
+  id: string;
+  thought: string; // Raw 1st-person unspoken inner thought
+  category: HiddenThoughtCategory; // Internal psychological category
+  intensity: number; // 1-10 (internal)
+  status: 'hidden' | 'revealed';
+  createdAt: string;
+  createdAtMs?: number;
+  revealedAt?: string;
+  pokerfaceContrast?: string; // Internal hint about outward facade vs inner feeling
+}
+
+export interface EmotionalState {
+  emotionCategory?: EmotionCategory;
+  primaryEmotion: string;
+  intensity: number; // 1 to 10
+  desireLevel: number; // 0 to 100
+  internalThought?: string;
+  updatedAt?: string;
+}
+
 export interface LightweightMemory {
   factsAboutUser: string[];
   factsAboutUs: string[];
+  activePlans?: string[]; // Ongoing plans, upcoming dates/trips, promises & secrets
   insideJokes: string[];
   affectionScore: number; // 0 to 100
   currentMood: string;
+  emotionalState?: EmotionalState;
+  autoSpicyEnabled?: boolean; // Allows her to naturally switch into Mode Coquin herself
   jealousyState?: JealousyState;
   diaryEntries: DiaryEntry[];
+  calendarEvents?: CalendarEvent[]; // Dated relationship events, countdowns & milestones
+  visionMemories?: string[]; // Concise summaries of exchanged photos (user Vision + girlfriend selfies)
+  hiddenThoughts?: HiddenThought[]; // Persistent unspoken inner thoughts (pokerface, hidden desires, doubts)
+  diaryMasterSummary?: string; // Ultra-compact AI chronicle digesting older diary entries
+  diaryDigestedIds?: string[]; // IDs of diary entries already consolidated into diaryMasterSummary
+  lastDiaryDigestAt?: string;
   lastCompressedAt?: string;
+  lastDiarySummaryMsgCount?: number;
+  lastDeepMemoryMsgCount?: number;
+}
+
+export type CalendarEventCategory =
+  | 'meeting'
+  | 'trip'
+  | 'date'
+  | 'birthday'
+  | 'milestone'
+  | 'secret'
+  | 'daily';
+
+export interface CalendarEvent {
+  id: string;
+  date: string; // ISO YYYY-MM-DD
+  time?: string; // Optional HH:MM
+  title: string;
+  category: CalendarEventCategory;
+  location?: string;
+  outfitHint?: string;
+  notes?: string;
+  source?: 'manual' | 'ai';
+  createdAt?: string;
 }
 
 export interface RealWorldContext {
@@ -108,6 +184,7 @@ export interface RealWorldContext {
   injectWeather: boolean;
   injectNews: boolean;
   injectTime: boolean;
+  enableAutonomousBehavior?: boolean;
 }
 
 export type LLMProvider = 'gemini' | 'openrouter' | 'groq' | 'nanogpt' | 'local';
@@ -143,13 +220,14 @@ export interface SelfieItem {
   outfitUsed: string;
   location?: string;
   isFavorite: boolean;
+  isSpicy?: boolean;
 }
 
 export type VoiceProvider = 'webspeech' | 'edge_tts' | 'local_gpu' | 'custom_api';
 
 export interface VoiceConfig {
   provider: VoiceProvider;
-  edgeVoice: string; // e.g. 'fr-FR-VivienneMultilingualNeural' or 'fr-FR-DeniseNeural'
+  edgeVoice: string; // Edge TTS voice ShortName
   localGpuEndpoint: string; // e.g. 'http://localhost:8020/v1/audio/speech' (XTTS-v2 / Piper / AllTalk GPU)
   autoPlay: boolean;
   pitch: number;
@@ -171,7 +249,9 @@ export interface ChatMessage {
   sender: 'user' | 'girlfriend';
   text: string;
   timestamp: string;
-  userImage?: string; // Base64 image sent by user for Vision analysis
+  userImage?: string; // Base64 image or /api/images/... path sent by user for Vision analysis
+  visionSummary?: string; // Concise factual Vision caption stored for long-term memory
+  visionAnalyzed?: boolean; // True once the multimodal Vision model has inspected the actual pixels
   selfie?: SelfieItem;
   voiceNote?: VoiceNoteData;
   reactionMood?: 'jealous' | 'tender' | 'spicy' | 'playful';
@@ -180,4 +260,48 @@ export interface ChatMessage {
   isError?: boolean;
   isSystemDivider?: boolean;
   chatMode?: ChatMode;
+  dividerKind?: 'chat_mode' | 'spicy_on' | 'spicy_off' | 'spicy_auto';
+  userReaction?: 'like' | 'heart' | null;
+  createdAtMs?: number;
+  isProactive?: boolean;
+  wokeUpFromSleep?: boolean;
 }
+
+export interface ProactiveMeta {
+  lastProactiveAt?: number;
+  lastProactiveMsgId?: string;
+  awaitingUserReply?: boolean;
+  deletedProactiveIds?: string[];
+}
+
+export type ArchiveResetType = 'soft' | 'hard' | 'manual';
+
+export interface ArchivedGirlfriendSummary {
+  id: string;
+  archivedAt: string;
+  resetType: ArchiveResetType;
+  name: string;
+  nickname: string;
+  age: number;
+  occupation: string;
+  relationshipStatus: RelationshipStatus;
+  avatarUrl: string;
+  affectionScore: number;
+  messageCount: number;
+  photoCount: number;
+  diaryCount: number;
+  calendarCount: number;
+  lastMessagePreview?: string;
+}
+
+export interface ArchivedGirlfriendSnapshot extends ArchivedGirlfriendSummary {
+  girlfriend: GirlfriendPersona;
+  user: UserPersona;
+  memory: LightweightMemory;
+  selfies: SelfieItem[];
+  messages: ChatMessage[];
+  context?: RealWorldContext;
+  chatMode?: ChatMode;
+  isSpicyMode?: boolean;
+}
+

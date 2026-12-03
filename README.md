@@ -2,8 +2,6 @@
 
 > 🌐 **English (current)** · **[Version Française (README_FR.MD)](./README_FR.MD)**
 
-[![CI](https://github.com/CyberHmf/AuraAI/actions/workflows/ci.yml/badge.svg)](https://github.com/CyberHmf/AuraAI/actions/workflows/ci.yml)
-
 <p align="center">
   <img src="./public/logo.png" alt="Aura AI Logo" width="112" />
 </p>
@@ -69,7 +67,7 @@ It is engineered from the ground up to solve **massive token bloat** in roleplay
 - **👗 Automatic Real-Life Adaptive Outfit Engine**:
   - Uses each city's **true IANA local clock & weekday/weekend status** (*Paris, Geneva, Montreal, New York, Tokyo*, etc.) combined with live weather and temperature.
   - Automatically suggests realistic French outfits matching her **main clothing style**, occupation, personality tone, time of day (night/morning sleepwear, weekday workwear, weekend/evening wear), and weather/rain/cold — updating silently on the **first message of the day**, **every 6 hours**, on **city change**, or **on-demand via the refresh button** next to `Tenue : ...` (while respecting manual outfit selections).
-- **WhatsApp-Style Voice Notes & TTS**: Animated audio waveform bubbles (`1x`, `1.5x`, `2x` speed + expandable transcript + whisper mode) powered by free browser **Web Speech API** or a local GPU TTS server (**XTTS-v2 / Piper / AllTalk** via `/api/tts-proxy`).
+- **WhatsApp-Style Voice Notes & TTS**: Animated audio waveform bubbles (`1x`, `1.5x`, `2x` speed + expandable transcript + whisper mode) powered by free **Edge TTS** (French Ariane, Denise, or Vivienne voices; online, no GPU), browser **Web Speech API**, or a local TTS server (**XTTS-v2 / Piper / AllTalk** via `/api/tts-proxy`).
 - **Live Real-World Context**: Optional injection of local city time & weekday, live weather, and current cultural headlines.
 
 ### 6. 🧹 Dual Reset System & Live Debug Logs
@@ -87,7 +85,7 @@ Configure everything directly in the **Moteurs & LLM** settings panel inside the
 | :--- | :--- | :--- |
 | **Chat & Vision LLMs** | **Ollama / LM Studio (Local)**, **Groq**, **OpenRouter**, **NanoGPT**, **Google Gemini** | Live model list fetching, Vision badge detection, and manual model ID override |
 | **Image & Selfie Gen** | **NanoGPT** (`qwen-image`, `z-image-turbo`, `hidream`, `chroma`), **OpenRouter**, **Gemini**, **ComfyUI (Local)**, **Pollinations (Flux)** | Supports Img2Img face reference on NanoGPT (`qwen-image`) & Gemini |
-| **Text-to-Speech (TTS)** | **Web Speech API** (Browser native), **Local GPU TTS** (XTTS-v2 / Piper / AllTalk) | Free offline-capable browser synthesis or local GPU proxy |
+| **Text-to-Speech (TTS)** | **Edge TTS** (online), **Web Speech API** (browser native), **Local TTS** (XTTS-v2 / Piper / AllTalk) | Free Edge neural voices without a GPU, browser synthesis, or local TTS proxy |
 
 > 🔒 **API Key Security**: User-entered API keys are stored locally in your server's `data/keys.json` (excluded from Git via `.gitignore`). **Raw keys are never returned to the browser** by `GET /api/keys` or `/api/state` (only `has*Key` booleans are exposed), and **all** cloud provider requests (Gemini, Groq, OpenRouter, NanoGPT) as well as local TTS/Ollama calls are proxied server-side through Express.
 
@@ -108,8 +106,8 @@ Aura AI is designed primarily as a **self-hosted private companion app**:
 ### Method 1: Docker Compose
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/CyberHmf/AuraAI.git
-   cd AuraAI
+   git clone <YOUR_REPO_URL>
+   cd aura-ai
    ```
 2. *(Optional)* **Configure environment variables**:
    ```bash
