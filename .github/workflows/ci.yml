@@ -45,7 +45,7 @@ jobs:
         run: |
           docker run -d --name aura -p 9876:9876 aura-ai:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:9876/api/config-status > /dev/null; then
+            if curl -fsS http://127.0.0.1:9876/api/auth/status > /dev/null 2>&1; then
               echo "Server is up"; exit 0
             fi
             sleep 2
