@@ -10,7 +10,11 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=9876
-      # Optionnel mais fortement recommandé si exposé derrière un reverse proxy :
+      # Identifiants de la page de connexion privée
+      - AUTH_USERNAME=${AUTH_USERNAME:-}
+      - AUTH_PASSWORD=${AUTH_PASSWORD:-}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      # Facultatif : accès API programmatique par Bearer token
       - AUTH_TOKEN=${AUTH_TOKEN:-}
       # Optionnel : si vous souhaitez utiliser l'API Gemini directement
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}

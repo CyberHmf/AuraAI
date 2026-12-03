@@ -10,7 +10,7 @@
   <img src="./docs/demo-en.gif" alt="Aura AI demo: persona builder, chat, selfies, token memory, diary" width="800" />
 </p>
 
-**Aura AI** is a privacy-first, ultra-lightweight **AI Companion & Girlfriend Progressive Web App (PWA)** built with React, TypeScript, Tailwind CSS, and an Express/Node.js backend.  
+**Aura AI** is a privacy-first, ultra-lightweight **AI Companion & Girlfriend Progressive Web App (PWA)** built with React, TypeScript, Tailwind CSS, and an Express/Node.js backend. A private username/password login protects the app and isolates the signed-in account's saved data.
 It is engineered from the ground up to solve **massive token bloat** in roleplay/companion apps using a compact *JanitorAI / World-Info* JSON memory card architecture, while delivering **consistent facial identity across selfies**, **multimodal vision**, **dual SMS & In Real Life (IRL) chat modes**, **voice notes**, **live weather/time/news awareness**, and **full local or cloud BYOK (Bring Your Own Key) freedom**.
 
 ---
@@ -61,6 +61,7 @@ It is engineered from the ground up to solve **massive token bloat** in roleplay
 - **Dynamic Affection Gauge**: Starts at **35/100** on fresh/soft-reset relationships and evolves dynamically through interactions, shared photos, and reassurance.
 - **Secret Diary**: Initialized with your real profile name and **automatically adds new diary entries every 6 messages** reflecting your latest conversations and current mood.
 - **🌶️ Semantic Jealousy Detector**: Mentioning a colleague, ex, or date triggers a playful/spicy jealousy state (*Curious*, *Piquante*, *Possessive*) with an alert banner and a *"La rassurer 💕"* quick-action button.
+- **Hidden Thoughts & Emotional Subtext**: An additional AI layer tracks unspoken thoughts, hidden affection, doubts, pride, and concealed jealousy. These thoughts influence replies, are blurred by default in their dedicated panel, and can be analyzed on demand; thoughts she later admits are kept in a separate revealed-history list.
 
 ### 5. 👁️ Multimodal Vision, 👗 Real-Life Adaptive Outfits & 🌍 Live Context
 - **Send Photo: Upload OR AI Photo Generation with User Portrait Persistence**: When sending her a photo, either upload an image from your device **or** generate an AI photo starring *you* in any custom scene while preserving your `"Him"` reference portrait. Compatible vision models analyze your photo and store the moment in memory.
@@ -72,8 +73,28 @@ It is engineered from the ground up to solve **massive token bloat** in roleplay
 
 ### 6. 🧹 Dual Reset System & Live Debug Logs
 - **Interactive Debug Logs Modal** (`/api/logs` + circular client rotation): Tracks `LLM_CHAT`, `VISION_INPUT`, `IMAGE_GEN`, `STORAGE`, and `RUNTIME` events with JSON inspection and `.txt` export.
-- **Soft Reset**: Clears chat history, generated selfies, volatile memory, resets affection to **35%**, rebuilds initial diary/memory from your active profile, **and clears client/server logs** — while preserving your companion's custom profile, original portrait, your "Him" profile, and API keys.
-- **Hard Reset** (protected by `RESET` confirmation): Wipes all local and server state, images, and logs back to factory defaults while **preserving your saved API keys** in `data/keys.json`.
+- **Soft Reset**: Clears the active chat, photos, and relationship memory, resets affection to **35%**, and rebuilds the initial diary/memory — while preserving the active companion profile, original portrait, user profile, model settings, and API keys. Optionally archive the relationship first.
+- **Hard Reset** (protected by `RESET` confirmation): Returns the active account to a fresh setup while preserving API keys. You can archive the current relationship before the reset; archives are kept separately from active state.
+
+### 7. 🔐 Private Login & Per-Account Data
+- **Username/password login screen**: The app opens behind a private sign-in page. There is no public sign-up form; configure the account on the server with `AUTH_USERNAME` and `AUTH_PASSWORD` in `.env`.
+- **Isolated persistence**: The configured account's profile, chat, images, API keys, logs, and archives are stored in its own server-side folder under `data/users/`. Existing legacy data is migrated to the owner account on first login.
+- **Signed session cookie**: Successful login sets an `HttpOnly` signed session cookie that expires after seven days. Set a long random `SESSION_SECRET` to keep sessions secure and stable across server restarts.
+
+### 8. 📅 Relationship Calendar & AI Date Extraction
+- **Dates from chat or manual entry**: Aura can pick up concrete dates, meetings, trips, birthdays, milestones, and secrets from conversations. Use the calendar's AI action to extract dates from the last 50 messages, or add events yourself with a date, optional time, category, location, and outfit hint.
+- **Countdowns and plans in context**: Browse today's, upcoming, and past events; countdowns and relevant plans are supplied to the companion's replies. Events scheduled for today can also trigger a one-click outfit adaptation.
+- **Weather- and event-aware outfits**: The calendar works with the real-world outfit engine so plans, location, and outfit hints can help shape what she wears.
+
+### 9. 🗃️ Complete Girlfriend Archives & Restore
+- **Automatic or manual snapshots**: Before a Soft or Hard Reset, choose whether to archive the current relationship. You can also create an archive at any time.
+- **Preserve the whole story**: Archives include the companion profile, conversation, memory, diary, calendar, selfies, exchanged photos, and their image files.
+- **Browse, search, restore, or delete**: Review archived profiles, filter their photos (including private selfies), read past chats, restore a relationship, or permanently delete an archive. Before restoring, you can archive the currently active companion as well.
+
+### 10. 🔥 Spicy Mode & `SpicySelfie`
+- **Separate private chat mode**: Switch to Spicy Mode for a more flirtatious tone and matching outfit suggestions; if enabled, the AI can also enter this mode naturally. It remains distinct from the regular chat mode.
+- **Dedicated `SpicySelfie` modal**: Choose from preset poses and camera angles or write a custom prompt, select or describe lingerie/outfits, and optionally upload an outfit reference image.
+- **Identity and album separation**: The companion's face reference is retained, private selfies are marked 18+ and stored in the album's separate **Private 🔥** tab. This does not change her everyday outfit in normal chat.
 
 ---
 
@@ -87,7 +108,7 @@ Configure everything directly in the **Moteurs & LLM** settings panel inside the
 | **Image & Selfie Gen** | **NanoGPT** (`qwen-image`, `z-image-turbo`, `hidream`, `chroma`), **OpenRouter**, **Gemini**, **ComfyUI (Local)**, **Pollinations (Flux)** | Supports Img2Img face reference on NanoGPT (`qwen-image`) & Gemini |
 | **Text-to-Speech (TTS)** | **Edge TTS** (online), **Web Speech API** (browser native), **Local TTS** (XTTS-v2 / Piper / AllTalk) | Free Edge neural voices without a GPU, browser synthesis, or local TTS proxy |
 
-> 🔒 **API Key Security**: User-entered API keys are stored locally in your server's `data/keys.json` (excluded from Git via `.gitignore`). **Raw keys are never returned to the browser** by `GET /api/keys` or `/api/state` (only `has*Key` booleans are exposed), and **all** cloud provider requests (Gemini, Groq, OpenRouter, NanoGPT) as well as local TTS/Ollama calls are proxied server-side through Express.
+> 🔒 **API Key Security**: User-entered API keys are stored locally in the authenticated account's `data/users/<userId>/keys.json` (excluded from Git via `.gitignore`). **Raw keys are never returned to the browser** by `GET /api/keys` or `/api/state` (only `has*Key` booleans are exposed), and **all** cloud provider requests (Gemini, Groq, OpenRouter, NanoGPT) as well as local TTS/Ollama calls are proxied server-side through Express.
 
 ---
 
@@ -95,9 +116,10 @@ Configure everything directly in the **Moteurs & LLM** settings panel inside the
 
 Aura AI is designed primarily as a **self-hosted private companion app**:
 - **Localhost Binding by Default**: `docker-compose.yml` binds to `127.0.0.1:9876` so the container is not accidentally exposed to your LAN or the public internet.
-- **Optional App Authentication (`AUTH_TOKEN`)**: Set `AUTH_TOKEN` in `.env` to lock all `/api/*` routes (including `/api/keys`, `/api/state`, `/api/logs`, `/api/images/*`, and `/api/reset-state`) behind an `HttpOnly` HMAC-signed session cookie + unlock screen.
+- **Private Login Required**: Set `AUTH_USERNAME` and `AUTH_PASSWORD` in `.env` before first use. All `/api/*` routes are protected by the login session; there is no public account-registration page. Set a strong, persistent `SESSION_SECRET` for signed `HttpOnly` session cookies. `AUTH_TOKEN` is retained for programmatic Bearer access.
+- **Per-Account Storage**: User state, API keys, logs, images, and archives are stored separately beneath `data/users/`. Back up this directory to preserve accounts and their data.
 - **SSRF & Payload Hardening**: Local proxy endpoints (`/api/tts-proxy`, `/api/models`, `/api/compile-portrait-prompt`, image downloaders) restrict protocols to `http:`/`https:`, block cloud metadata & link-local IPs (`169.254.0.0/16`, `metadata.google.internal`, `100.100.100.200`, `fe80::/10`), and disable HTTP redirects, while still allowing `localhost`, `host.docker.internal`, and LAN hosts for Ollama/ComfyUI/XTTS-v2. Rate limiting and scoped body size limits (`1mb` default, `25mb` only on image-bearing endpoints) are enforced.
-- ⚠️ **Never expose Aura AI directly to the public internet without protection**: If you host it on a VPS or custom domain, **always** set a strong `AUTH_TOKEN` and serve it behind an **HTTPS reverse proxy** (Caddy, Nginx, Traefik, or Cloudflare Tunnel) with access control.
+- ⚠️ **Never expose Aura AI directly to the public internet without protection**: If you host it on a VPS or custom domain, configure strong login credentials and a persistent `SESSION_SECRET`, then serve it behind an **HTTPS reverse proxy** (Caddy, Nginx, Traefik, or Cloudflare Tunnel) with access control. `AUTH_TOKEN` is for programmatic API access, not the web login.
 
 ---
 
@@ -106,13 +128,14 @@ Aura AI is designed primarily as a **self-hosted private companion app**:
 ### Method 1: Docker Compose
 1. **Clone the repository**:
    ```bash
-   git clone <YOUR_REPO_URL>
-   cd aura-ai
+   git clone https://github.com/CyberHmf/AuraAI.git
+   cd AuraAI
    ```
-2. *(Optional)* **Configure environment variables**:
+2. **Configure your private login and environment**:
    ```bash
    cp .env.example .env
    ```
+   Edit `.env` and set a unique `AUTH_USERNAME`, a strong `AUTH_PASSWORD`, and a random `SESSION_SECRET`. Do not deploy with example credentials.
 3. **Build and launch**:
    ```bash
    docker compose up -d --build
@@ -126,12 +149,15 @@ Aura AI is designed primarily as a **self-hosted private companion app**:
 
 ### Method 2: Docker CLI
 ```bash
+cp .env.example .env
+# Set AUTH_USERNAME, AUTH_PASSWORD, and SESSION_SECRET in .env before continuing
 # 1. Build the Docker image
 docker build -t aura-ai .
 
 # 2. Run on port 9876 (bound to localhost) with persistent local volume and host access
 docker run -d \
   -p 127.0.0.1:9876:9876 \
+  --env-file .env \
   -v $(pwd)/data:/app/data \
   --add-host=host.docker.internal:host-gateway \
   --name aura-ai \
@@ -153,7 +179,7 @@ docker run -d \
 # 1. Install dependencies
 npm ci
 
-# 2. (Optional) Copy environment template
+# 2. Copy the environment template and set AUTH_USERNAME, AUTH_PASSWORD, and SESSION_SECRET
 cp .env.example .env
 
 # 3. Start in development mode
@@ -164,20 +190,23 @@ npm run build
 npm start
 ```
 
-By default, the Express server listens on `PORT` (`9876` in `.env.example`, `Dockerfile`, and `docker-compose.yml`).
+By default, the Express server listens on `PORT` (`9876` in `.env.example`, `Dockerfile`, and `docker-compose.yml`). Sign in with the credentials configured in `.env`.
 
 ---
 
 ## ⚙️ Environment Variables (`.env.example`)
 
-All environment variables are **optional** because API keys can be configured directly from the in-app **Moteurs & LLM** modal:
+Configure the private login before starting a fresh instance. Provider API keys remain optional because they can be entered in the in-app **Moteurs & LLM** modal:
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `PORT` | `9876` | HTTP port for the Express + Vite server |
-| `AUTH_TOKEN` | `""` | Optional access token locking all `/api/*` endpoints (strongly recommended if behind a reverse proxy) |
+| `AUTH_USERNAME` | — | Login username (required unless an account already exists in `data/users.json`) |
+| `AUTH_PASSWORD` | — | Login password; store a strong secret in `.env` |
+| `SESSION_SECRET` | generated if unset | Secret used to sign login sessions; set a stable random value |
+| `AUTH_TOKEN` | `""` | Optional Bearer token for programmatic API access |
 | `GEMINI_API_KEY` | `""` | Optional Google Gemini API key for server-side chat/vision/image calls |
-| `DATA_DIR` | `./data` | Directory where `keys.json`, `app_state.json`, `app.log`, and `images/` are persisted |
+| `DATA_DIR` | `./data` | Data directory; account data is stored in `users/` with separate state, keys, logs, images, and archives |
 | `APP_URL` | `http://localhost:9876` | Optional base URL reference |
 
 ---
@@ -193,11 +222,11 @@ Aura AI includes a full Web App Manifest (`manifest.webmanifest`), adaptive icon
 ## 📂 Project Architecture
 
 ```text
-├── server.ts                  # Express backend: API proxies (Gemini, NanoGPT, OpenRouter, Groq, Ollama, TTS), disk persistence & logs
+├── server.ts                  # Express backend: auth, isolated account storage, API proxies, archives, persistence & logs
 ├── index.html                 # HTML entry point & PWA/OpenGraph metadata
 ├── Dockerfile                 # Multi-purpose Node 20 Alpine production container
 ├── docker-compose.yml         # Ready-to-run Docker Compose stack with ./data volume
-├── .env.example               # Environment configuration template (no secrets)
+├── .env.example               # Environment configuration template
 ├── public/                    # Static assets, SVG/PNG logos, favicons, manifest.webmanifest
 └── src/
     ├── App.tsx                # Core state management, server/localStorage sync, chat orchestration & resets
@@ -208,13 +237,15 @@ Aura AI includes a full Web App Manifest (`manifest.webmanifest`), adaptive icon
     │   ├── selfieService.ts   # Portrait compiler & consistent Img2Img selfie pipeline
     │   ├── userPhotoService.ts# User ("Him") Img2Img scene generator preserving user portrait
     │   ├── outfitService.ts   # Adaptive real-life outfit engine (6h / daily / city / on-demand)
-    │   ├── memoryService.ts   # Low-token JanitorAI JSON prompt builder & fact/jealousy extraction
+    │   ├── memoryService.ts   # Low-token prompts, emotional memory, hidden thoughts, facts & jealousy
+    │   ├── archiveService.ts  # Archive list, snapshots, image preservation and restore
+    │   ├── calendarService.ts # Relationship dates, event normalization and countdowns
     │   ├── imageUtils.ts      # Upper-center face & shoulders cropper for consistent Img2Img
     │   ├── contextService.ts  # City-accurate local timezone clock, live weather & news fetcher
     │   ├── speechService.ts   # Web Speech API & Local GPU TTS playback
     │   ├── safeStorage.ts     # Quota-safe localStorage wrapper with image pruning
     │   └── logger.ts          # Client/server circular trace logger
-    └── components/            # Modular UI (ChatView, PersonaCustomizerModal, UserPhotoModal, LLMSettingsModal, DiaryModal, TokenMemoryModal, SelfieGalleryModal, LogsModal, etc.)
+    └── components/            # UI: login, chat, archives, calendar, hidden thoughts, spicy selfies, settings, etc.
 ```
 
 ---
